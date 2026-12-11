@@ -38,7 +38,7 @@ export function Landing() {
             Guru pairs spaced practice with an AI tutor that tracks exactly what you know — so you
             spend less time relearning and more time moving forward.
           </p>
-          <Link to="/app/subjects/new" className="btn btn-primary btn-lg">
+          <Link to="/app/welcome" className="btn btn-primary btn-lg">
             Get started
           </Link>
         </div>

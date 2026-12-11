@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { MessageBlock } from "./MessageBlock";
 import { ToolCallChip } from "./ToolCallChip";
 import { CheckResultCard } from "./CheckResultCard";
@@ -22,6 +22,7 @@ export function MessageList({
   onLoadEarlier,
   lessonShown,
   hideUserContent,
+  after,
 }: {
   messages: Message[];
   pending: PendingTurn | null;
@@ -36,19 +37,23 @@ export function MessageList({
   lessonShown?: number;
   /** A message the page sent on the learner's behalf (a session's opener), not shown back. */
   hideUserContent?: string;
+  /** Shown at the end of the log, and scrolled to when it appears (the first lesson's
+   * closing note on a narrow screen). */
+  after?: ReactNode;
 }) {
   const logRef = useRef<HTMLDivElement>(null);
 
   // Keyed on the *newest* message, not on how many there are (S62). Loading earlier messages
   // grows the list from the top, and a length-keyed effect read that as new activity and threw
   // the reader back to the bottom — away from the thing they had just asked to see.
+  const hasAfter = !!after;
   const newestId = messages.length ? messages[messages.length - 1].id : null;
   // The log scrolls its own box rather than calling scrollIntoView: in Chromium that also moves
   // where the next Tab starts, so a keyboard user's first Tab skipped the skip link (S53).
   useEffect(() => {
     const log = logRef.current;
     if (log) log.scrollTop = log.scrollHeight;
-  }, [newestId, pending?.assistantText, pending?.toolCalls.length, lessonShown]);
+  }, [newestId, pending?.assistantText, pending?.toolCalls.length, lessonShown, hasAfter]);
 
   return (
     <div
@@ -126,6 +131,7 @@ export function MessageList({
           Sounds good, let's start
         </button>
       )}
+      {after}
     </div>
   );
 }

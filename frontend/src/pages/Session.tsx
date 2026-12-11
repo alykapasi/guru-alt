@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useParams } from "react-router-dom";
+import { useParams, useSearchParams } from "react-router-dom";
 import { useChatConversation } from "../hooks/useChatConversation";
 import { useKC, usePracticeAction } from "../api/hooks";
 import { MessageList } from "../components/chat/MessageList";
@@ -14,6 +14,9 @@ import { TurnError } from "../components/chat/TurnError";
 import { QuestionCard } from "../components/lessons/QuestionCard";
 import { FocusBar } from "../components/lessons/FocusBar";
 import { BLOCK_LABEL, parseLiveBlocks, type LessonBlock } from "../components/lessons/lessonBlocks";
+import { LessonViewContext, type LessonView } from "../components/lessons/lessonView";
+import { NoticedNote } from "../components/lessons/NoticedNote";
+import { PITCH_CHOICES, useFirstLesson } from "../components/lessons/firstLesson";
 import { SidePanel } from "../components/layout/SidePanel";
 import { useMediaQuery, WIDE_QUERY } from "../hooks/useMediaQuery";
 import { LiveAnnouncer } from "../components/LiveAnnouncer";
@@ -67,6 +70,12 @@ export function Session() {
   const [skipped, setSkipped] = useState(false);
   // Focus mode reveals the lesson a block at a time (docs/DESIGN.md "Lesson focus mode").
   const [shown, setShown] = useState(1);
+  // The learner's first lesson is also their onboarding (Stage C): the page offers a few
+  // choices a lesson would offer anyway, and notes what they say about how this learner learns.
+  const [params] = useSearchParams();
+  const first = params.get("first") === "1";
+  const firstLesson = useFirstLesson(first ? conversationId : undefined);
+  const { notice: noteChoice, noticeOnce } = firstLesson;
 
   useEffect(() => {
     if (isLoadingMessages || pending || hasStartedRef.current) return;
@@ -153,6 +162,25 @@ export function Session() {
   // The question waits in the lesson until the learner reaches it, so the card beside it does
   // not give it away early.
   const questionHeld = gated && checkAt >= 0 && shown <= checkAt;
+  // Trying first skips the worked example until the question is answered; it is there to read
+  // afterwards, when it can be checked against what the learner did.
+  const triedFirst = first && firstLesson.noticed.guidance === "exploration";
+  const lessonView: LessonView = {
+    skip: triedFirst && gated ? ["example"] : [],
+    // Opening the held-back step before answering is asking for a hint; afterwards it is only
+    // checking the answer.
+    onRevealStep: first && gated ? () => noticeOnce("hints", "more") : undefined,
+  };
+  // The fork a first lesson offers after its idea: see it worked, or have a go.
+  const fork = first && gated && shown === 1 && blocks[1]?.kind === "example" && checkAt > 1;
+  // The note becomes the settings once the first answer has been marked.
+  const marked = messages.some((m) => m.check_result) || ended;
+  // Answering with the worked example on screen and its last step still closed is working it
+  // out without the hint. A step opened first was noticed when it was opened.
+  const sawExample = first && firstLesson.noticed.guidance === "guided";
+  useEffect(() => {
+    if (sawExample && answered) noticeOnce("hints", "fewer");
+  }, [sawExample, answered, noticeOnce]);
   const spine = blocks.length
     ? [...blocks.map((b) => BLOCK_LABEL[b.kind]), "Result"]
     : ["Question", "Your answer", "Result"];
@@ -166,6 +194,15 @@ export function Session() {
       : item
         ? 1
         : 0;
+  const noticedNote = first ? (
+    <NoticedNote
+      noticed={firstLesson.noticed}
+      closed={firstLesson.closed}
+      review={marked}
+      planHref={exitTo}
+      onClose={firstLesson.close}
+    />
+  ) : null;
   const shownMessages =
     messages[0]?.role === "user" && messages[0].content === SESSION_OPENER
       ? messages.slice(1)
@@ -200,19 +237,23 @@ export function Session() {
               <p className="text-caption text-base-content/70">Loading session…</p>
             </div>
           ) : (
-            <MessageList
-              messages={shownMessages}
-              pending={pending}
-              hideUserContent={SESSION_OPENER}
-              lessonShown={gated ? shown : undefined}
-              goal={null}
-              awaitingGoalAccept={false}
-              onAcceptGoal={() => {}}
-              onCitationClick={setCitation}
-              hasEarlier={hasEarlierMessages}
-              isLoadingEarlier={isLoadingEarlier}
-              onLoadEarlier={loadEarlierMessages}
-            />
+            <LessonViewContext.Provider value={lessonView}>
+              <MessageList
+                messages={shownMessages}
+                pending={pending}
+                hideUserContent={SESSION_OPENER}
+                lessonShown={gated ? shown : undefined}
+                goal={null}
+                awaitingGoalAccept={false}
+                onAcceptGoal={() => {}}
+                onCitationClick={setCitation}
+                hasEarlier={hasEarlierMessages}
+                isLoadingEarlier={isLoadingEarlier}
+                onLoadEarlier={loadEarlierMessages}
+                // On a wide screen the note is in the margin; on a narrow one it closes the lesson.
+                after={!wide && marked ? noticedNote : undefined}
+              />
+            </LessonViewContext.Provider>
           )}
           {error && (
             <TurnError
@@ -236,19 +277,71 @@ export function Session() {
               <PracticeControls onPause={handlePause} onSkip={handleSkip} disabled={practiceBusy} />
             )
           )}
-          {gated && shown < blocks.length && (
-            <div className="mx-auto flex w-full max-w-3xl items-center justify-between gap-4 px-4 pb-3 sm:px-6">
-              <p className="text-caption text-base-content/70">
-                Step {shown} of {blocks.length}
-              </p>
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={() => setShown((n) => n + 1)}
+          {fork ? (
+            <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 pb-3 sm:px-6">
+              {/* Optional: a lesson that asks nothing about itself would have to guess. */}
+              <div
+                role="group"
+                aria-label="How was that pitched?"
+                className="flex flex-wrap items-center gap-2"
               >
-                Continue
-              </button>
+                <span className="text-caption text-base-content/70 mr-1">
+                  How was that pitched?
+                </span>
+                {PITCH_CHOICES.map((c) => (
+                  <button
+                    key={c.level}
+                    type="button"
+                    aria-pressed={firstLesson.noticed.explanation_level === c.level}
+                    onClick={() => noteChoice("explanation_level", c.level)}
+                    className="btn btn-sm btn-outline border-base-300 aria-pressed:border-primary aria-pressed:bg-primary/10 rounded-full font-semibold"
+                  >
+                    {c.label}
+                  </button>
+                ))}
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="text-caption text-base-content/70">Step 1 of {blocks.length}</p>
+                <div className="flex flex-wrap gap-3">
+                  <button
+                    type="button"
+                    className="btn btn-outline"
+                    onClick={() => {
+                      noteChoice("guidance", "exploration");
+                      setShown(checkAt + 1);
+                    }}
+                  >
+                    Let me try first
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => {
+                      noteChoice("guidance", "guided");
+                      setShown(2);
+                    }}
+                  >
+                    Show me an example
+                  </button>
+                </div>
+              </div>
             </div>
+          ) : (
+            gated &&
+            shown < blocks.length && (
+              <div className="mx-auto flex w-full max-w-3xl items-center justify-between gap-4 px-4 pb-3 sm:px-6">
+                <p className="text-caption text-base-content/70">
+                  Step {shown} of {blocks.length}
+                </p>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => setShown((n) => n + 1)}
+                >
+                  Continue
+                </button>
+              </div>
+            )
           )}
           {!wide && !questionHeld && (
             <QuestionCard item={item} onShow={() => setQuestionOpen(true)} />
@@ -270,6 +363,7 @@ export function Session() {
             className="border-base-300 bg-base-200 flex w-96 shrink-0 flex-col border-l"
           >
             {citation && <CitationPane citation={citation} onClose={() => setCitation(null)} />}
+            {noticedNote && <div className="px-4 pt-5">{noticedNote}</div>}
             {itemPanel}
           </aside>
         ) : (

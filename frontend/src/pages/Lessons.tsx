@@ -269,12 +269,11 @@ export function Lessons() {
           What do you want to <span className="hl">learn</span>?
         </h1>
         <p className="text-body text-base-content/70">
-          Tell Guru what you are after. It builds a plan around it, teaches it in short steps and
-          checks what sticks.
+          Tell Guru what you are after and it teaches you the first piece straight away, in a few
+          short steps. It builds the rest of your plan while you learn.
         </p>
-        <Link to="/app/subjects/new" className="btn btn-primary btn-lg">
-          <Plus size={18} aria-hidden />
-          Start your first subject
+        <Link to="/app/welcome" className="btn btn-primary btn-lg">
+          Start your first lesson
         </Link>
       </div>
     );

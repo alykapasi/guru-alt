@@ -109,6 +109,13 @@ No spaced all-caps labels anywhere. Reading measure: `max-w-reading` (68ch).
   card keeps the rule only). The question card stays held until the learner reaches *your
   turn*. Later: multiple-choice options in a 2×2 grid with letter keys, *diagram*, *recap*
   (blue tint).
+- **First lesson** (onboarding): `/app/welcome` asks "What do you want to learn?" with a few
+  suggestion chips, agrees the goal with the gate, then opens a lesson on it (`?first=1`). After
+  the idea, the footer offers "Let me try first" or "Show me an example" and an optional "How
+  was that pitched?". A margin note, "What I'm noticing", fills in as the learner chooses (on
+  wide screens; on a phone it appears only at the end). Once the answer is marked it becomes
+  "Here's what I noticed": each note with the setting it suggests, editable, saved only on
+  "Keep these settings". No questions about learning styles.
 - **Composer**: one paper sheet pinned to the bottom: textarea, mode chips and send button in the
   same frame.
 - **Display maths**: centred, scrolls horizontally on its own, room above and below.

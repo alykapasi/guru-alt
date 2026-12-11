@@ -57,10 +57,10 @@ describe("adding a subject", () => {
     expect(link).toHaveAttribute("href", "/app/subjects/new");
   });
 
-  it("is offered when there are none", async () => {
+  it("starts as a first lesson when there are none", async () => {
     renderPage([]);
-    const link = await screen.findByRole("link", { name: /first subject/ });
-    expect(link).toHaveAttribute("href", "/app/subjects/new");
+    const link = await screen.findByRole("link", { name: "Start your first lesson" });
+    expect(link).toHaveAttribute("href", "/app/welcome");
   });
 });
 

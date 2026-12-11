@@ -1,7 +1,7 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
 import { grantAdmin, markEligible, openAdmin } from "./admin";
-import { seedSubjectWithPlan, signIn } from "./journey";
+import { readLesson, seedSubjectWithPlan, signIn } from "./journey";
 import { expectAccessible } from "./a11y";
 
 /** The founder labels their own example blind, then sees what the model decided (S59).
@@ -24,6 +24,7 @@ test("an eligible learner's graded answer is labelled blind in the portal", asyn
   const subjectId = await seedSubjectWithPlan(learner, `Understand eigenvalues ${Date.now()}`);
   await learner.goto(`/app/lessons?subject=${subjectId}`);
   await learner.getByRole("button", { name: "Start practice" }).click();
+  await readLesson(learner);
   await expect(learner.getByRole("complementary").getByText(/In your own words/)).toBeVisible();
   const stream = learner.waitForResponse(
     (r) => r.url().includes("/messages") && r.request().method() === "POST",

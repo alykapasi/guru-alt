@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, type ReactNode } from "react";
 import { Send, Sprout, AlertCircle } from "lucide-react";
 import { useGoalRefinement } from "../../api/onboarding";
 
@@ -6,9 +6,20 @@ export interface GoalStepProps {
   /** Undefined while the server-issued session id is still in flight. */
   sessionId: string | undefined;
   onGoalCommitted: (goal: string) => void;
+  /** The page's own heading and lead, when it is not the subject wizard's. */
+  title?: ReactNode;
+  intro?: ReactNode;
+  /** Goals to start from with one click, offered until there is a proposal. */
+  suggestions?: string[];
 }
 
-export function GoalStep({ sessionId, onGoalCommitted }: GoalStepProps) {
+export function GoalStep({
+  sessionId,
+  onGoalCommitted,
+  title,
+  intro,
+  suggestions = [],
+}: GoalStepProps) {
   const { proposal, committedGoal, isStreaming, error, tokens, send } =
     useGoalRefinement(sessionId);
   const [input, setInput] = useState("");
@@ -41,12 +52,16 @@ export function GoalStep({ sessionId, onGoalCommitted }: GoalStepProps) {
   return (
     <div className="flex w-full flex-col gap-6">
       <div className="flex flex-col gap-2">
-        <h1 className="text-h1">
-          What's your learning <span className="hl">goal</span>?
+        <h1 className={title ? "text-display" : "text-h1"}>
+          {title ?? (
+            <>
+              What's your learning <span className="hl">goal</span>?
+            </>
+          )}
         </h1>
         <p className="text-body text-base-content/70">
-          Say it in your own words. Guru will suggest a sharper version, and you can keep changing
-          it until it is what you mean.
+          {intro ??
+            "Say it in your own words. Guru will suggest a sharper version, and you can keep changing it until it is what you mean."}
         </p>
       </div>
 
@@ -118,6 +133,22 @@ export function GoalStep({ sessionId, onGoalCommitted }: GoalStepProps) {
           rows={3}
           disabled={isStreaming || !!committedGoal || !sessionId}
         />
+
+        {suggestions.length > 0 && !proposal && !isStreaming && (
+          <div role="group" aria-label="Ideas to start from" className="flex flex-wrap gap-2">
+            {suggestions.map((idea) => (
+              <button
+                key={idea}
+                type="button"
+                disabled={!sessionId}
+                onClick={() => void send(idea, false)}
+                className="btn btn-sm btn-outline border-base-300 hover:border-primary rounded-full font-semibold"
+              >
+                {idea}
+              </button>
+            ))}
+          </div>
+        )}
 
         <div className="flex justify-end">
           <div className="flex gap-3">

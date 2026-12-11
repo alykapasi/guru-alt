@@ -1,8 +1,10 @@
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { Eye } from "lucide-react";
 import { RichText } from "../content/RichText";
 import type { Citation } from "../../api/sse";
-import { BLOCK_LABEL, type LessonBlock } from "./lessonBlocks";
+import { BLOCK_LABEL } from "./lessonBlocks";
+import type { LessonBlock } from "./lessonBlocks";
+import { LessonViewContext } from "./lessonView";
 
 type Cite = { citations?: Citation[]; onCitationClick?: (c: Citation) => void };
 
@@ -11,6 +13,7 @@ type Cite = { citations?: Citation[]; onCitationClick?: (c: Citation) => void };
  * the example is complete: a step still being written is not one to predict yet. */
 function Steps({ steps, holdLast, ...cite }: { steps: string[]; holdLast: boolean } & Cite) {
   const [revealed, setRevealed] = useState(false);
+  const { onRevealStep } = useContext(LessonViewContext);
   const hidden = holdLast && steps.length > 1 && !revealed;
   return (
     <ol className="border-base-300 ml-3 flex flex-col gap-4 border-l-2 pl-6">
@@ -22,7 +25,10 @@ function Steps({ steps, holdLast, ...cite }: { steps: string[]; holdLast: boolea
             </span>
             <button
               type="button"
-              onClick={() => setRevealed(true)}
+              onClick={() => {
+                setRevealed(true);
+                onRevealStep?.();
+              }}
               className="border-base-content/30 text-base-content/70 hover:border-primary hover:text-base-content rounded-field flex items-center gap-2 border-[1.5px] border-dashed px-4 py-2.5 font-semibold transition-colors"
             >
               <Eye size={16} aria-hidden />
@@ -83,10 +89,12 @@ export function LessonBlocks({
   streaming = false,
   ...cite
 }: { blocks: LessonBlock[]; shown?: number; streaming?: boolean } & Cite) {
+  const { skip = [] } = useContext(LessonViewContext);
   const visible = blocks.slice(0, Math.max(1, shown));
   return (
     <div className="flex flex-col gap-5">
       {visible.map((block, i) => {
+        if (skip.includes(block.kind)) return null;
         // The block still being written is the last one parsed while the reply streams.
         const writing = streaming && i === blocks.length - 1;
         return <Block key={i} block={block} complete={!writing} streaming={writing} {...cite} />;
