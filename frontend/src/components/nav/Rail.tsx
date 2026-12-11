@@ -55,7 +55,9 @@ function itemClass(layout: RailLayout, active: boolean) {
       ? "w-[4.25rem] flex-col gap-1 py-2 text-[0.75rem] leading-4 font-semibold text-center"
       : "w-full gap-3 px-3 py-2.5 text-body";
   const state = active
-    ? "bg-base-100 text-base-content shadow-sheet"
+    ? layout === "rail"
+      ? "bg-base-100 text-base-content shadow-sheet"
+      : "bg-primary/10 text-primary"
     : "text-base-content/70 hover:bg-base-100/60 hover:text-base-content";
   return `flex items-center rounded-field transition-colors ${shape} ${state}`;
 }

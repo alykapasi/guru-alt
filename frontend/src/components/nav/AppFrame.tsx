@@ -50,7 +50,7 @@ export function AppFrame({ fill = false, children }: { fill?: boolean; children:
           )}
           {!wide && (
             <SidePanel open={menuOpen} onClose={close} side="left" label="Menu" width="w-72">
-              <nav aria-label="Main" className="bg-base-200 flex min-h-0 flex-1 flex-col">
+              <nav aria-label="Main" className="bg-base-100 flex min-h-0 flex-1 flex-col">
                 <RailContents layout="sheet" onNavigate={close} />
               </nav>
             </SidePanel>

@@ -1,5 +1,4 @@
 import { Link } from "react-router-dom";
-import { ArrowRight } from "lucide-react";
 import { Logo } from "../components/Logo";
 import { ThemeToggle } from "../components/ThemeToggle";
 import { ProductPreview } from "../components/ProductPreview";
@@ -32,23 +31,21 @@ export function Landing() {
 
       <section className="mx-auto grid max-w-[1280px] grid-cols-1 items-center gap-16 px-6 py-20 lg:grid-cols-[55%_1fr]">
         <div className="flex flex-col items-start gap-6">
-          <span className="text-primary border-primary/30 rounded-field text-caption border px-3 py-1">
-            Adaptive tutoring that remembers what you've learned
-          </span>
-          <h1 className="text-display text-base-content">Learning that actually sticks.</h1>
+          <h1 className="text-display text-base-content">
+            Learning that actually <span className="hl">sticks</span>.
+          </h1>
           <p className="text-body text-base-content/70 max-w-md">
             Guru pairs spaced practice with an AI tutor that tracks exactly what you know — so you
             spend less time relearning and more time moving forward.
           </p>
-          <Link to="/app/subjects/new" className="btn btn-primary">
+          <Link to="/app/subjects/new" className="btn btn-primary btn-lg">
             Get started
-            <ArrowRight size={16} />
           </Link>
         </div>
         <ProductPreview />
       </section>
 
-      <section className="border-base-300 border-t">
+      <section className="bg-base-200 border-base-300 border-t">
         <div className="mx-auto max-w-[1280px] px-6 py-20">
           <h2 className="text-h2 mb-12">How it works</h2>
           <div className="flex flex-col">
@@ -57,7 +54,9 @@ export function Landing() {
                 key={step.n}
                 className={`flex items-start gap-8 py-8 ${i > 0 ? "border-base-300 border-t" : ""}`}
               >
-                <span className="text-display text-primary/25 w-24 shrink-0">{step.n}</span>
+                <span className="font-display text-primary w-16 shrink-0 text-[2.5rem] leading-none font-[850]">
+                  {step.n}
+                </span>
                 <div>
                   <h3 className="text-h3 mb-2">{step.title}</h3>
                   <p className="text-body text-base-content/70 max-w-lg">{step.body}</p>

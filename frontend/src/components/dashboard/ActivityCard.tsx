@@ -26,7 +26,7 @@ export function ActivityCard() {
           <p className="text-caption text-base-content/70">day streak</p>
         </div>
       </div>
-      <div className="border-base-300 flex items-center gap-2 border-l pl-8">
+      <div className="border-base-300 flex items-center gap-2 sm:border-l sm:pl-8">
         <momentum.icon size={16} className="text-base-content/70" />
         <div>
           <p className="text-body">{momentum.label}</p>
