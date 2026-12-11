@@ -102,10 +102,13 @@ No spaced all-caps labels anywhere. Reading measure: `max-w-reading` (68ch).
   dashed track; due for review adds a dashed halo.
 - **Tutor turn**: paper card, `shadow-sheet`, `rounded-box`, a small blue Guru seal on its top
   edge, reading width. **Learner turn**: right-aligned, primary 10% tint, full-contrast ink.
-- **Lesson blocks** (Stage B): *idea* = paper; *worked example* = numbered steps on a vertical
-  line, the last one hidden behind "Show this step"; *your turn* = options in a 2×2 grid with
-  letter keys, a correct choice turns success-tinted with a tick; *diagram* = paper; *recap* =
-  blue tint.
+- **Lesson blocks**: one paper sheet per block, revealed one at a time with Continue; the
+  progress strip names the blocks. *Idea* = paper with a blue eyebrow; *worked example* =
+  numbered steps on a vertical line, the last one hidden behind "Show this step"; *your turn* =
+  a 4px highlighter rule and the highlighted label (the only highlighter on screen; the side
+  card keeps the rule only). The question card stays held until the learner reaches *your
+  turn*. Later: multiple-choice options in a 2×2 grid with letter keys, *diagram*, *recap*
+  (blue tint).
 - **Composer**: one paper sheet pinned to the bottom: textarea, mode chips and send button in the
   same frame.
 - **Display maths**: centred, scrolls horizontally on its own, room above and below.
