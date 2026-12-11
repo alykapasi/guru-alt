@@ -856,3 +856,59 @@ async def test_a_sources_only_practice_step_with_nothing_retrieved_is_told_not_t
     await _drain(db_session, fake_llm_client(PRESENT), conv, user_content="let's practice")
 
     assert captured == [instruction(sources_only=True, has_passages=False)]
+
+
+LESSON = (
+    "### Idea: Light into sugar\nPlants turn light into sugar.\n\n"
+    "### Example: A leaf at noon\n1. Light reaches the leaf.\n2. Sugar is made.\n\n"
+    "### Your turn\nExplain photosynthesis in your own words."
+)
+
+
+async def test_the_opening_lesson_is_stored_and_sent_as_blocks_but_feedback_is_prose(
+    db_session: AsyncSession,
+) -> None:
+    conv = await _conversation_with_active_step(db_session)
+    llm = fake_llm_client(
+        script=[FakeTurn(text=LESSON), FakeTurn(text=WRONG_GRADE), FakeTurn(text=RESPOND_1)]
+    )
+
+    events = await _drain(db_session, llm, conv, user_content="let's practice")
+    awaiting = next(e for e in events if e.type == "awaiting_reply")
+    assert [b.kind for b in awaiting.blocks] == ["idea", "example", "check"]
+    lesson = (
+        await db_session.scalars(
+            select(Message).where(Message.conversation_id == conv.id, Message.role == "assistant")
+        )
+    ).one()
+    # The reply is kept whole; the blocks are a reading of it.
+    assert lesson.content == LESSON
+    assert lesson.blocks is not None
+    assert lesson.blocks[1]["steps"] == ["Light reaches the leaf.", "Sugar is made."]
+
+    events = await _drain(db_session, llm, conv, user_content="plants need light", resume=True)
+    assert next(e for e in events if e.type == "awaiting_reply").blocks == []
+    # Not ordered by time: the test's single transaction gives both rows the same timestamp.
+    feedback_message = (
+        await db_session.scalars(
+            select(Message).where(
+                Message.conversation_id == conv.id,
+                Message.role == "assistant",
+                Message.id != lesson.id,
+            )
+        )
+    ).one()
+    assert feedback_message.content == RESPOND_1
+    assert feedback_message.blocks is None
+
+
+async def test_a_lesson_without_the_headings_is_stored_as_prose(db_session: AsyncSession) -> None:
+    conv = await _conversation_with_active_step(db_session)
+    events = await _drain(db_session, fake_llm_client(PRESENT), conv, user_content="go")
+    assert next(e for e in events if e.type == "awaiting_reply").blocks == []
+    message = (
+        await db_session.scalars(
+            select(Message).where(Message.conversation_id == conv.id, Message.role == "assistant")
+        )
+    ).one()
+    assert message.blocks is None

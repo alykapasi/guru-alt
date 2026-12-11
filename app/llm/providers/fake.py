@@ -1,6 +1,7 @@
 """Deterministic, offline provider for tests."""
 
 import hashlib
+import re
 from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass, field
 
@@ -112,10 +113,12 @@ class FakeProvider:
     ) -> AsyncIterator[ChatChunk]:
         turn = self._next_turn()
         refusal = self._refusal("stream")
-        for i, word in enumerate(turn.text.split()):
+        # Word by word, each word with the whitespace before it, so the streamed text joins
+        # back into exactly the reply (line breaks included: a lesson's headings are lines).
+        for i, word in enumerate(re.findall(r"\s*\S+", turn.text)):
             if refusal is not None and i == self._refuse_after_words:
                 raise refusal
-            yield ChatChunk(text=word if i == 0 else f" {word}")
+            yield ChatChunk(text=word)
         if refusal is not None:
             raise refusal
         yield ChatChunk(usage=self._usage(messages, turn), tool_calls=turn.tool_calls)

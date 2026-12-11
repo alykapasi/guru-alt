@@ -1,0 +1,56 @@
+[
+  {
+    "name": "the full lesson, in order",
+    "text": "### Idea: Eigenvalues stretch\nAn eigenvector keeps its direction; its eigenvalue $\\lambda$ is how much it stretches.\n\n### Example: A diagonal matrix\nTake $A = \\begin{pmatrix} 2 & 0 \\\\ 0 & 3 \\end{pmatrix}$.\n1. Solve $\\det(A - \\lambda I) = 0$.\n2. That is $(2-\\lambda)(3-\\lambda) = 0$.\n3. So $\\lambda = 2$ or $\\lambda = 3$.\n\n### Your turn\nWhat are the eigenvalues of $\\begin{pmatrix} 4 & 0 \\\\ 0 & 5 \\end{pmatrix}$?",
+    "blocks": [
+      {"kind": "idea", "title": "Eigenvalues stretch", "body": "An eigenvector keeps its direction; its eigenvalue $\\lambda$ is how much it stretches.", "steps": []},
+      {"kind": "example", "title": "A diagonal matrix", "body": "Take $A = \\begin{pmatrix} 2 & 0 \\\\ 0 & 3 \\end{pmatrix}$.", "steps": ["Solve $\\det(A - \\lambda I) = 0$.", "That is $(2-\\lambda)(3-\\lambda) = 0$.", "So $\\lambda = 2$ or $\\lambda = 3$."]},
+      {"kind": "check", "title": "", "body": "What are the eigenvalues of $\\begin{pmatrix} 4 & 0 \\\\ 0 & 5 \\end{pmatrix}$?", "steps": []}
+    ]
+  },
+  {
+    "name": "prose with no headings is not a lesson",
+    "text": "Nice try! You found one of the two eigenvalues.\n\nWhat about the other?",
+    "blocks": []
+  },
+  {
+    "name": "a greeting before the first heading opens the first block",
+    "text": "Let's go.\n## Idea - Ratios\nA ratio compares two amounts.\n## Your turn:\nWrite 6:4 in lowest terms.",
+    "blocks": [
+      {"kind": "idea", "title": "Ratios", "body": "Let's go.\nA ratio compares two amounts.", "steps": []},
+      {"kind": "check", "title": "", "body": "Write 6:4 in lowest terms.", "steps": []}
+    ]
+  },
+  {
+    "name": "bold leads count as headings, and a closing line joins the last step",
+    "text": "**Idea:** Slope\nSlope is rise over run.\n**Worked example:** Two points\n1. Rise is 4.\n   Run is 2.\n2. So the slope is 2.\nThat is all there is to it.\n**Your turn**\nFind the slope through (0,0) and (3,9).",
+    "blocks": [
+      {"kind": "idea", "title": "Slope", "body": "Slope is rise over run.", "steps": []},
+      {"kind": "example", "title": "Two points", "body": "", "steps": ["Rise is 4.\nRun is 2.", "So the slope is 2.\n\nThat is all there is to it."]},
+      {"kind": "check", "title": "", "body": "Find the slope through (0,0) and (3,9).", "steps": []}
+    ]
+  },
+  {
+    "name": "a check-first lesson is just the question",
+    "text": "### Your turn\nExplain why $0.\\overline{9} = 1$.",
+    "blocks": [
+      {"kind": "check", "title": "", "body": "Explain why $0.\\overline{9} = 1$.", "steps": []}
+    ]
+  },
+  {
+    "name": "headings inside a code fence are code",
+    "text": "### Idea: Comments\nA comment starts with a hash:\n```\n# Idea: this is code\n```\n### Your turn\nWrite a comment.",
+    "blocks": [
+      {"kind": "idea", "title": "Comments", "body": "A comment starts with a hash:\n```\n# Idea: this is code\n```", "steps": []},
+      {"kind": "check", "title": "", "body": "Write a comment.", "steps": []}
+    ]
+  },
+  {
+    "name": "an empty idea is dropped, and other headings stay inside their block",
+    "text": "### Idea: Nothing here\n### Example: Units\n#### Note\nKeep the units.\n1. Convert.\n### Your turn\nConvert 3 km to m.",
+    "blocks": [
+      {"kind": "example", "title": "Units", "body": "#### Note\nKeep the units.", "steps": ["Convert."]},
+      {"kind": "check", "title": "", "body": "Convert 3 km to m.", "steps": []}
+    ]
+  }
+]

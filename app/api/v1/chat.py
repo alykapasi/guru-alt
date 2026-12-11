@@ -791,6 +791,9 @@ async def send_message(
                             "check_result": (
                                 ev.check_result.model_dump(mode="json") if ev.check_result else None
                             ),
+                            # The opening turn's lesson, read as blocks; the client swaps its
+                            # own streaming reading for this one (app.learning.lesson_blocks).
+                            "blocks": [b.model_dump(mode="json") for b in ev.blocks],
                         }
                     )
                 elif ev.type == "committed":

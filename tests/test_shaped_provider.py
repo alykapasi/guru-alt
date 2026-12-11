@@ -28,6 +28,7 @@ from app.learning.item_generation import (
     CRITERIA_SYSTEM_PROMPT,
 )
 from app.learning.item_generation import _SYSTEM_PROMPT as _MCQ_SYSTEM_PROMPT
+from app.learning.lesson_blocks import BLOCK_FORMAT_SYSTEM_PROMPT, parse_blocks
 from app.learning.lesson_plan import _OBJECTIVE_SYSTEM_PROMPT
 from app.learning.note_distill import DISTILL_SYSTEM_PROMPT, parse_atoms_payload
 from app.learning.rubric_grading import _COMPONENT_SYSTEM_PROMPT
@@ -49,6 +50,7 @@ REAL_PROMPTS = [
     ("per-component grade", _COMPONENT_SYSTEM_PROMPT),
     ("intent", _INTENT_SYSTEM_PROMPT),
     ("note distill", DISTILL_SYSTEM_PROMPT),
+    ("lesson", BLOCK_FORMAT_SYSTEM_PROMPT),
 ]
 
 
@@ -389,3 +391,25 @@ async def test_a_note_distill_reply_parses_into_one_concept_atom() -> None:
     assert payload is not None
     assert [a["kind"] for a in payload["atoms"]] == ["concept"]
     assert "Eigenvalues" in payload["atoms"][0]["md"]
+
+
+async def test_a_lesson_comes_back_in_the_blocks_the_parser_reads_and_poses_the_chosen_problem() -> (
+    None
+):
+    system = (
+        "You are Guru.\nKnowledge component: Ratios. Practice problem: Write 6:4 in lowest terms."
+        f"\n\n{BLOCK_FORMAT_SYSTEM_PROMPT}"
+    )
+    chunks = [
+        c.text
+        async for c in _client().stream(
+            ModelRole.SMART,
+            [ChatMessage(role=ChatRole.USER, content="Let's begin.")],
+            system=system,
+        )
+        if c.text
+    ]
+    blocks = parse_blocks("".join(chunks))
+    assert [b.kind for b in blocks] == ["idea", "example", "check"]
+    assert blocks[-1].body == "Write 6:4 in lowest terms."
+    assert len(blocks[1].steps) == 3

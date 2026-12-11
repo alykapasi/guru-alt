@@ -58,6 +58,9 @@ class Shape:
     name: str
     marker: str
     build: Callable[[str], str]
+    # What ``build`` reads: the last user message (most jobs put their input there), or the
+    # system prompt, for a job whose input is in its instructions (a lesson's practice problem).
+    reads: str = "prompt"
 
 
 def _labelled(prompt: str, label: str) -> str:
@@ -274,6 +277,25 @@ def _note_distill(prompt: str) -> str:
     return json.dumps({"atoms": [{"kind": "concept", "kc_ids": [], "md": md}]})
 
 
+# --- lessons ----------------------------------------------------------------------------------
+
+
+def _lesson(system: str) -> str:
+    """A lesson in the three blocks ``app.learning.lesson_blocks`` reads, posing the problem the
+    workflow chose — so a journey sees the same question in the lesson and in its card."""
+    match = re.search(r"Knowledge component: (.+?)\. Practice problem: (.+)$", system, re.M)
+    kc, problem = match.groups() if match else ("this idea", "Explain this idea in a sentence.")
+    return (
+        f"### Idea: What {kc} means\n"
+        f"{kc} is the idea this step is about. Hold on to one sentence that says what it is.\n\n"
+        f"### Example: Using {kc}\n"
+        f"1. Name the idea: {kc}.\n"
+        "2. Say what it does, in your own words.\n"
+        "3. Give one small case where it applies.\n\n"
+        f"### Your turn\n{problem}"
+    )
+
+
 # Markers are chosen to identify one caller each. The two graders share an opening sentence, so
 # neither is matched on it: they are told apart by the clause that differs.
 SHAPES: tuple[Shape, ...] = (
@@ -288,6 +310,7 @@ SHAPES: tuple[Shape, ...] = (
     Shape("grade", "against the question and rubric", _grade),
     Shape("intent", "Classify what the learner's reply does about that question", _intent),
     Shape("note distill", "You maintain a learner's personal study notes", _note_distill),
+    Shape("lesson", "Lay the lesson out in blocks", _lesson, reads="system"),
 )
 
 
@@ -308,7 +331,7 @@ class ShapedProvider(FakeProvider):
         prompt = text_of(messages[-1].content) if messages else ""
         for shape in SHAPES:
             if shape.marker in system:
-                return shape.build(prompt)
+                return shape.build(system if shape.reads == "system" else prompt)
         return self._reply
 
     def _turn_for(self, system: str | None, messages: Sequence[ChatMessage]) -> FakeTurn:
@@ -336,6 +359,7 @@ class ShapedProvider(FakeProvider):
         tools: Sequence[ToolDef] | None = None,
     ) -> AsyncIterator[ChatChunk]:
         turn = self._turn_for(system, messages)
-        for i, word in enumerate(turn.text.split()):
-            yield ChatChunk(text=word if i == 0 else f" {word}")
+        # Word by word with its leading whitespace, as the plain fake streams.
+        for word in re.findall(r"\s*\S+", turn.text):
+            yield ChatChunk(text=word)
         yield ChatChunk(usage=self._usage(messages, turn))

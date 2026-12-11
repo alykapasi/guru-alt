@@ -6,6 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field
 
+from app.learning.lesson_blocks import LessonBlock
 from app.rag import coverage as coverage_rules
 from app.rag.coverage import Coverage
 from app.schemas.assessment import ItemRead
@@ -115,6 +116,9 @@ class MessageRead(BaseModel):
     grounding_count: int | None = None
     # ``stopped`` | ``timed_out`` when the reply was cut short (S47); null otherwise.
     interrupted: str | None = None
+    # A presented lesson's blocks (idea, worked example, your turn); null when the message is
+    # not one, or the model did not lay it out in blocks — see ``app.learning.lesson_blocks``.
+    blocks: list[LessonBlock] | None = None
 
     @computed_field
     @property
