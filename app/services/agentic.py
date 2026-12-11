@@ -21,6 +21,7 @@ from app.models.chat import Conversation, Message
 from app.rag.scope import resolve_scope
 from app.services import learner_context
 from app.services.grounding import policy_note
+from app.services.reply_format import with_reply_format
 from app.services.turn_common import (
     TurnEvent,
     add_message,
@@ -31,7 +32,7 @@ from app.services.turn_common import (
 
 log = structlog.get_logger(__name__)
 
-AGENTIC_SYSTEM_PROMPT = (
+AGENTIC_SYSTEM_PROMPT = with_reply_format(
     "You are Guru, acting on a specific request. Use the available tools when they would "
     "help answer accurately, then give a clear, concise final answer."
 )

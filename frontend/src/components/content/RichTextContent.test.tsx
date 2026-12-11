@@ -196,3 +196,21 @@ it("still renders same-origin Markdown images", () => {
     "/diagrams/local.png",
   );
 });
+
+describe("mathematics a model writes without standard delimiters", () => {
+  it.each([
+    ["bare brackets", "We get\n[ \\frac{a}{b} = c ]\nok"],
+    ["an undelimited environment", "\\begin{aligned} a &= b \\\\ c &= d \\end{aligned}"],
+    ["a display-only environment", "\\begin{align} x &= 1 \\end{align}"],
+  ])("renders %s with KaTeX", (_, content) => {
+    const { container } = render(<RichText content={content} />);
+    expect(container.querySelector(".katex")).not.toBeNull();
+    expect(container.querySelector(".katex-error")).toBeNull();
+  });
+
+  it("shows dollar amounts as text", () => {
+    const { container } = render(<RichText content="It costs $5 and $10 total." />);
+    expect(container.querySelector(".katex")).toBeNull();
+    expect(container.textContent).toContain("$5 and $10");
+  });
+});

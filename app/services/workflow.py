@@ -37,6 +37,7 @@ from app.services import assessment as assessment_svc
 from app.services import checkpoints, learner_context
 from app.services.assessment import item_to_read
 from app.services.grounding import format_grounding
+from app.services.reply_format import with_reply_format
 from app.services.session_runner import short_answer_item_for_kc, transfer_item_for_kc
 from app.services.turn_common import (
     TurnEvent,
@@ -47,14 +48,14 @@ from app.services.turn_common import (
 
 log = structlog.get_logger(__name__)
 
-WORKFLOW_SYSTEM_PROMPT = (
+WORKFLOW_SYSTEM_PROMPT = with_reply_format(
     "You are Guru, running a short guided-practice walkthrough. Give a brief worked example "
     "for the knowledge component below, then pose that exact practice problem for the learner "
     "to attempt in their own words — do not invent a different problem, since their answer is "
     "graded against this one. Keep it focused and conversational."
 )
 
-CHECK_FIRST_SYSTEM_PROMPT = (
+CHECK_FIRST_SYSTEM_PROMPT = with_reply_format(
     "You are Guru, confirming something the learner has already shown in another subject. Do "
     "not give a worked example. Pose the practice problem below for the learner to attempt in "
     "their own words — do not invent a different problem, since their answer is graded against "
