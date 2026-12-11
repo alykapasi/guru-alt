@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import { useChatConversation } from "../hooks/useChatConversation";
-import { usePracticeAction } from "../api/hooks";
+import { useKC, usePracticeAction } from "../api/hooks";
 import { MessageList } from "../components/chat/MessageList";
 import { Composer } from "../components/chat/Composer";
 import { ItemPanel } from "../components/lessons/ItemPanel";
@@ -12,6 +12,7 @@ import { RATINGS } from "../lib/flashcardRatings";
 import type { CheckResult, Citation } from "../api/sse";
 import { TurnError } from "../components/chat/TurnError";
 import { QuestionCard } from "../components/lessons/QuestionCard";
+import { FocusBar } from "../components/lessons/FocusBar";
 import { SidePanel } from "../components/layout/SidePanel";
 import { useMediaQuery, WIDE_QUERY } from "../hooks/useMediaQuery";
 import { LiveAnnouncer } from "../components/LiveAnnouncer";
@@ -123,6 +124,13 @@ export function Session() {
   const grade = (newest?.check_result ?? null) as CheckResult | null;
   const notice = endedNotice ?? (practicePaused ? "Practice paused" : null);
   const announcement = useTurnAnnouncement(!!pending, error, grade, notice);
+  const { data: kc } = useKC(item?.kcs[0]?.kc_id);
+  const title = kc?.name ?? conversation?.title?.replace(/^Practice:\s*/, "") ?? "Practice";
+  const exitTo = conversation?.subject_id
+    ? `/app/lessons?subject=${conversation.subject_id}`
+    : "/app/lessons";
+  // Where the learner is in this round: the question arriving, their answer, the result.
+  const step = ended ? 2 : item ? 1 : 0;
 
   const itemPanel = (
     <ItemPanel
@@ -138,95 +146,103 @@ export function Session() {
   );
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1">
-      <main
-        id="main"
-        tabIndex={-1}
-        className="bg-base-200 flex min-h-0 min-w-0 flex-1 flex-col outline-none"
-      >
-        <LiveAnnouncer message={announcement} />
-        {isLoadingMessages ? (
-          <div className="flex flex-1 items-center justify-center">
-            <p className="text-caption text-base-content/70">Loading session…</p>
-          </div>
-        ) : (
-          <MessageList
-            messages={messages}
-            pending={pending}
-            goal={null}
-            awaitingGoalAccept={false}
-            onAcceptGoal={() => {}}
-            onCitationClick={setCitation}
-            hasEarlier={hasEarlierMessages}
-            isLoadingEarlier={isLoadingEarlier}
-            onLoadEarlier={loadEarlierMessages}
+    <>
+      <FocusBar
+        title={title}
+        exitTo={exitTo}
+        steps={["Question", "Your answer", "Result"]}
+        current={step}
+      />
+      <div className="flex min-h-0 min-w-0 flex-1">
+        <main
+          id="main"
+          tabIndex={-1}
+          className="bg-base-100 flex min-h-0 min-w-0 flex-1 flex-col outline-none"
+        >
+          <LiveAnnouncer message={announcement} />
+          {isLoadingMessages ? (
+            <div className="flex flex-1 items-center justify-center">
+              <p className="text-caption text-base-content/70">Loading session…</p>
+            </div>
+          ) : (
+            <MessageList
+              messages={messages}
+              pending={pending}
+              goal={null}
+              awaitingGoalAccept={false}
+              onAcceptGoal={() => {}}
+              onCitationClick={setCitation}
+              hasEarlier={hasEarlierMessages}
+              isLoadingEarlier={isLoadingEarlier}
+              onLoadEarlier={loadEarlierMessages}
+            />
+          )}
+          {error && (
+            <TurnError
+              error={error}
+              canRetry={canRetry}
+              retryAfter={retryAfter}
+              onRetry={() => void retry()}
+            />
+          )}
+          {endedNotice ? (
+            <PracticePausedStrip onResume={handleResume} onSkip={handleSkip} notice={endedNotice} />
+          ) : practicePaused ? (
+            <PracticePausedStrip
+              onResume={handleResume}
+              onSkip={handleSkip}
+              disabled={practiceBusy}
+            />
+          ) : (
+            awaitingReply &&
+            !ended && (
+              <PracticeControls onPause={handlePause} onSkip={handleSkip} disabled={practiceBusy} />
+            )
+          )}
+          {!wide && <QuestionCard item={item} onShow={() => setQuestionOpen(true)} />}
+          <Composer
+            disabled={!!pending || ended}
+            onSend={(content) => send(content, { mode: "workflow" })}
+            fixedMode="workflow"
+            placeholder={practicePaused ? "Ask anything…" : "Your answer…"}
           />
-        )}
-        {error && (
-          <TurnError
-            error={error}
-            canRetry={canRetry}
-            retryAfter={retryAfter}
-            onRetry={() => void retry()}
-          />
-        )}
-        {endedNotice ? (
-          <PracticePausedStrip onResume={handleResume} onSkip={handleSkip} notice={endedNotice} />
-        ) : practicePaused ? (
-          <PracticePausedStrip
-            onResume={handleResume}
-            onSkip={handleSkip}
-            disabled={practiceBusy}
-          />
-        ) : (
-          awaitingReply &&
-          !ended && (
-            <PracticeControls onPause={handlePause} onSkip={handleSkip} disabled={practiceBusy} />
-          )
-        )}
-        {!wide && <QuestionCard item={item} onShow={() => setQuestionOpen(true)} />}
-        <Composer
-          disabled={!!pending || ended}
-          onSend={(content) => send(content, { mode: "workflow" })}
-          fixedMode="workflow"
-          placeholder={practicePaused ? "Ask anything…" : "Your answer…"}
-        />
-      </main>
-      {/* Evidence stacks above the question rather than replacing it: a learner opening a
+        </main>
+        {/* Evidence stacks above the question rather than replacing it: a learner opening a
           citation is checking a source *in order to answer*, so hiding the item they are
           answering to show it would defeat the click. On a narrow screen each is its own
           sheet, and the citation's opens over the question's (S53). */}
-      {wide ? (
-        <aside
-          aria-label="Practice question"
-          className="border-base-300 divide-base-300 flex w-80 shrink-0 flex-col divide-y border-l"
-        >
-          {citation && <CitationPane citation={citation} onClose={() => setCitation(null)} />}
-          {itemPanel}
-        </aside>
-      ) : (
-        <>
-          <SidePanel
-            open={questionOpen}
-            onClose={() => setQuestionOpen(false)}
-            side="right"
-            label="Practice question"
-            width="w-80"
-          >
-            {itemPanel}
-          </SidePanel>
-          <SidePanel
-            open={citation !== null}
-            onClose={() => setCitation(null)}
-            side="right"
-            label="Source"
-            width="w-80"
-            showClose={false}
+        {wide ? (
+          <aside
+            aria-label="Practice question"
+            className="border-base-300 bg-base-200 flex w-96 shrink-0 flex-col border-l"
           >
             {citation && <CitationPane citation={citation} onClose={() => setCitation(null)} />}
-          </SidePanel>
-        </>
-      )}
-    </div>
+            {itemPanel}
+          </aside>
+        ) : (
+          <>
+            <SidePanel
+              open={questionOpen}
+              onClose={() => setQuestionOpen(false)}
+              side="right"
+              label="Practice question"
+              width="w-80"
+            >
+              {itemPanel}
+            </SidePanel>
+            <SidePanel
+              open={citation !== null}
+              onClose={() => setCitation(null)}
+              side="right"
+              label="Source"
+              width="w-80"
+              showClose={false}
+            >
+              {citation && <CitationPane citation={citation} onClose={() => setCitation(null)} />}
+            </SidePanel>
+          </>
+        )}
+      </div>
+    </>
   );
 }

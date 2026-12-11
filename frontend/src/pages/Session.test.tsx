@@ -20,6 +20,7 @@ vi.mock("../hooks/useChatConversation", () => ({
 }));
 vi.mock("../api/hooks", () => ({
   usePracticeAction: () => ({ mutate: practice.mutate, isPending: false }),
+  useKC: () => ({ data: undefined }),
 }));
 vi.mock("../components/chat/MessageList", () => ({
   MessageList: ({ onCitationClick }: { onCitationClick: (c: unknown) => void }) => {
@@ -153,5 +154,29 @@ describe("Session layout", () => {
     act(() => chat.openCitation?.({ marker: 1, chunk_id: "k", source_id: "s" }));
     expect(screen.getByRole("dialog", { name: "Source" })).toHaveAttribute("data-modal");
     expect(screen.getByRole("dialog", { name: "Practice question" })).toHaveAttribute("data-modal");
+  });
+});
+
+describe("focus mode", () => {
+  it("leaves for the session's own subject and says where in the round the learner is", () => {
+    conversation({
+      conversation: { subject_id: "s-9", title: "Practice: Eigenvalues" },
+      item: { id: "i-1", kcs: [], stem: "What is an eigenvalue?", item_type: "free_response" },
+      awaitingReply: true,
+    });
+    render(
+      <MemoryRouter initialEntries={["/app/lessons/session/c-1"]}>
+        <Routes>
+          <Route path="/app/lessons/session/:conversationId" element={<Session />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("link", { name: "Leave the lesson" })).toHaveAttribute(
+      "href",
+      "/app/lessons?subject=s-9",
+    );
+    expect(screen.getByText("Eigenvalues")).toBeInTheDocument();
+    const spine = screen.getByRole("list", { name: "Where you are" });
+    expect(spine.querySelector('[aria-current="step"]')).toHaveTextContent("Your answer");
   });
 });

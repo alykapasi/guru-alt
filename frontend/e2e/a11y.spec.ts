@@ -90,7 +90,7 @@ test("on a phone the practice question stays in view and opens in full", async (
   await page.getByRole("button", { name: "Show question" }).click();
   const sheet = page.getByRole("dialog", { name: "Practice question" });
   await expect(sheet).toBeVisible();
-  await expect(sheet.getByText("Practice item")).toBeVisible();
+  await expect(sheet.getByText("Your turn")).toBeVisible();
   await expectAccessible(page);
   await sheet.getByRole("button", { name: "Close Practice question" }).click();
   await expect(sheet).toBeHidden();

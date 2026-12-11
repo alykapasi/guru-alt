@@ -1,5 +1,5 @@
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowRight, CircleCheck, RotateCcw, Sprout } from "lucide-react";
+import { CircleCheck, RotateCcw, Sprout } from "lucide-react";
 import { useCreateConversation, useKC, useLessonPlan } from "../../api/hooks";
 import { RichText } from "../content/RichText";
 import { FlashcardPanel } from "./FlashcardPanel";
@@ -29,7 +29,7 @@ function NextQuestion({ subjectId }: { subjectId: string | null }) {
   return (
     <button
       type="button"
-      className="btn btn-primary btn-sm"
+      className="btn btn-primary"
       disabled={create.isPending}
       onClick={() =>
         create.mutate(
@@ -39,7 +39,6 @@ function NextQuestion({ subjectId }: { subjectId: string | null }) {
       }
     >
       Next question
-      <ArrowRight size={14} aria-hidden />
     </button>
   );
 }
@@ -70,13 +69,13 @@ export function ItemPanel({
   const outcome = detail ? DETAIL_COPY[detail] : undefined;
 
   return (
-    <div className="bg-base-100 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
+    <div className="bg-base-200 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 lg:p-5">
       {/* Reopened after it ended there is no question left to show, only what comes next. */}
       {(item || !finished) && (
-        <>
-          <h3 className="text-h3 flex items-center gap-2">
-            <CircleCheck size={16} className="text-primary" />
-            Practice item
+        <section className="bg-base-100 border-base-300 border-l-accent shadow-sheet rounded-box flex flex-col gap-3 border border-l-4 p-5">
+          <h3 className="text-eyebrow">
+            {/* The highlighter marks what is the learner's to do — only while it still is. */}
+            <span className={finished ? undefined : "hl"}>Your turn</span>
           </h3>
           {!item ? (
             <p className="text-caption text-base-content/70">Preparing your practice…</p>
@@ -95,23 +94,40 @@ export function ItemPanel({
                   disabled={ratingDisabled}
                 />
               ) : (
-                <RichText content={item.stem} className="text-base-content/90" />
+                <RichText content={item.stem} />
               )}
             </div>
           )}
-        </>
+        </section>
       )}
       {(outcome || finished) && (
-        <div className="border-base-300 mt-auto flex flex-col gap-3 border-t pt-4">
-          <p className="text-body text-primary flex items-center gap-2">
-            {outcome ? <outcome.icon size={16} /> : <CircleCheck size={16} />}
+        <section
+          className={`rounded-box flex flex-col gap-3 border p-5 ${
+            detail === "mastered"
+              ? "bg-base-100 border-success/50 border-l-success border-l-4"
+              : "bg-base-100 border-base-300"
+          }`}
+        >
+          <p
+            className={`text-body flex items-center gap-2 font-semibold ${
+              detail === "mastered" ? "text-success" : ""
+            }`}
+          >
+            {outcome ? (
+              <outcome.icon size={18} aria-hidden />
+            ) : (
+              <CircleCheck size={18} aria-hidden />
+            )}
             {outcome ? outcome.label : "This round is finished."}
           </p>
           <NextQuestion subjectId={subjectId} />
-          <Link to="/app/lessons" className="btn btn-outline btn-sm">
+          <Link
+            to={subjectId ? `/app/lessons?subject=${subjectId}` : "/app/lessons"}
+            className="btn btn-ghost"
+          >
             Back to lesson plan
           </Link>
-        </div>
+        </section>
       )}
     </div>
   );
