@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { seedSubjectWithPlan, signIn } from "./journey";
+import { readLesson, seedSubjectWithPlan, signIn } from "./journey";
 import { expectAccessible } from "./a11y";
 
 /** The third browser journey (S58): answer a question and see what it did to you.
@@ -34,6 +34,7 @@ async function startPractice(page: Page, goal: string): Promise<void> {
   await page.goto(`/app/lessons?subject=${subjectId}`);
   await page.getByRole("button", { name: "Start practice" }).click();
   await expect(page).toHaveURL(/\/app\/lessons\/session\/[0-9a-f-]{36}/);
+  await readLesson(page);
 }
 
 /** Send one answer and wait for the turn to be *finished*, not merely on screen.
@@ -66,6 +67,38 @@ test("a practice session asks a question about the component the plan is on", as
   // rather than retrying past.
   await expect(panel.getByText("Core vocabulary", { exact: true })).toBeVisible();
   await expectAccessible(page);
+});
+
+test("the question waits until the lesson reaches it", async ({ page }) => {
+  await signIn(page);
+  const subjectId = await seedSubjectWithPlan(page, `Understand eigenvalues ${Date.now()}`);
+  await page.goto(`/app/lessons?subject=${subjectId}`);
+  await page.getByRole("button", { name: "Start practice" }).click();
+
+  // The lesson arrives as blocks and opens on its idea alone; the panel says where the
+  // question is rather than showing it before the learner has read anything.
+  const lesson = page.getByRole("article", { name: "Guru" }).first();
+  await expect(lesson.getByRole("region", { name: "Idea" })).toBeVisible();
+  await expect(lesson.getByRole("region", { name: "Example" })).toHaveCount(0);
+  const panel = page.getByRole("complementary");
+  await expect(panel.getByText(/comes at the end of the lesson/)).toBeVisible();
+
+  await page.getByRole("button", { name: "Continue" }).click();
+  const example = lesson.getByRole("region", { name: "Example" });
+  await expect(example).toBeVisible();
+  // The worked example keeps its last step back so the learner can try it first.
+  await example.getByRole("button", { name: "Show this step" }).click();
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(lesson.getByRole("region", { name: "Your turn" })).toBeVisible();
+  await expect(panel.getByText(/In your own words, explain/)).toBeVisible();
+  await expectAccessible(page);
+
+  // Read back after a reload, the stored lesson is still blocks, not the raw headings.
+  await page.reload();
+  await expect(
+    page.getByRole("article", { name: "Guru" }).first().getByRole("region", { name: "Idea" }),
+  ).toBeVisible();
+  await expect(page.getByText("### Idea")).toHaveCount(0);
 });
 
 test("a poor answer is marked, explained, and moves the estimate down", async ({ page }) => {

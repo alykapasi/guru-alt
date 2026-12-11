@@ -13,10 +13,15 @@ import type { CheckResult, Citation } from "../api/sse";
 import { TurnError } from "../components/chat/TurnError";
 import { QuestionCard } from "../components/lessons/QuestionCard";
 import { FocusBar } from "../components/lessons/FocusBar";
+import { BLOCK_LABEL, parseLiveBlocks, type LessonBlock } from "../components/lessons/lessonBlocks";
 import { SidePanel } from "../components/layout/SidePanel";
 import { useMediaQuery, WIDE_QUERY } from "../hooks/useMediaQuery";
 import { LiveAnnouncer } from "../components/LiveAnnouncer";
 import { useTurnAnnouncement } from "../hooks/useTurnAnnouncement";
+
+/** What the session sends to start itself. It is the page's doing, not the learner's, so it is
+ * not shown back to them as something they said. */
+export const SESSION_OPENER = "Let's begin.";
 
 const PRACTICE_ENDED_NOTICE = "That question no longer fits your plan, so practice ended.";
 
@@ -60,12 +65,14 @@ export function Session() {
   // gone), but leaves no `sessionDetail` a DETAIL_COPY lookup would recognize — it is neither
   // an outcome nor an error, just the learner choosing not to answer.
   const [skipped, setSkipped] = useState(false);
+  // Focus mode reveals the lesson a block at a time (docs/DESIGN.md "Lesson focus mode").
+  const [shown, setShown] = useState(1);
 
   useEffect(() => {
     if (isLoadingMessages || pending || hasStartedRef.current) return;
     if (messages.length === 0) {
       hasStartedRef.current = true;
-      send("Let's begin.", { mode: "workflow" });
+      send(SESSION_OPENER, { mode: "workflow" });
     }
   }, [isLoadingMessages, messages.length, pending, send]);
 
@@ -129,8 +136,40 @@ export function Session() {
   const exitTo = conversation?.subject_id
     ? `/app/lessons?subject=${conversation.subject_id}`
     : "/app/lessons";
-  // Where the learner is in this round: the question arriving, their answer, the result.
-  const step = ended ? 2 : item ? 1 : 0;
+  // The round's lesson: stored once its turn ends, read from the stream until then. One per
+  // session — the round opens with it, and every later turn is feedback.
+  const lessonAt = messages.findIndex((m) => m.role === "assistant" && m.blocks?.length);
+  const blocks: LessonBlock[] =
+    lessonAt >= 0
+      ? ((messages[lessonAt].blocks ?? []) as LessonBlock[])
+      : pending
+        ? parseLiveBlocks(pending.assistantText)
+        : [];
+  // Anything said after the lesson means the learner has moved on to answering it.
+  const answered =
+    lessonAt >= 0 && (messages.slice(lessonAt + 1).some((m) => m.role === "user") || !!pending);
+  const gated = blocks.length > 0 && !answered && !ended;
+  const checkAt = blocks.findIndex((b) => b.kind === "check");
+  // The question waits in the lesson until the learner reaches it, so the card beside it does
+  // not give it away early.
+  const questionHeld = gated && checkAt >= 0 && shown <= checkAt;
+  const spine = blocks.length
+    ? [...blocks.map((b) => BLOCK_LABEL[b.kind]), "Result"]
+    : ["Question", "Your answer", "Result"];
+  // Where the learner is: the block on screen, their answer, then the result.
+  const step = ended
+    ? spine.length - 1
+    : blocks.length
+      ? answered
+        ? Math.max(checkAt, 0)
+        : Math.min(shown, blocks.length) - 1
+      : item
+        ? 1
+        : 0;
+  const shownMessages =
+    messages[0]?.role === "user" && messages[0].content === SESSION_OPENER
+      ? messages.slice(1)
+      : messages;
 
   const itemPanel = (
     <ItemPanel
@@ -142,17 +181,13 @@ export function Session() {
       // While paused a rating would go to the tutor, not the grader (spec §4.2), so the
       // learner must go back to the question before rating it.
       ratingDisabled={!!pending || practicePaused}
+      questionHeld={questionHeld}
     />
   );
 
   return (
     <>
-      <FocusBar
-        title={title}
-        exitTo={exitTo}
-        steps={["Question", "Your answer", "Result"]}
-        current={step}
-      />
+      <FocusBar title={title} exitTo={exitTo} steps={spine} current={step} />
       <div className="flex min-h-0 min-w-0 flex-1">
         <main
           id="main"
@@ -166,8 +201,10 @@ export function Session() {
             </div>
           ) : (
             <MessageList
-              messages={messages}
+              messages={shownMessages}
               pending={pending}
+              hideUserContent={SESSION_OPENER}
+              lessonShown={gated ? shown : undefined}
               goal={null}
               awaitingGoalAccept={false}
               onAcceptGoal={() => {}}
@@ -199,7 +236,23 @@ export function Session() {
               <PracticeControls onPause={handlePause} onSkip={handleSkip} disabled={practiceBusy} />
             )
           )}
-          {!wide && <QuestionCard item={item} onShow={() => setQuestionOpen(true)} />}
+          {gated && shown < blocks.length && (
+            <div className="mx-auto flex w-full max-w-3xl items-center justify-between gap-4 px-4 pb-3 sm:px-6">
+              <p className="text-caption text-base-content/70">
+                Step {shown} of {blocks.length}
+              </p>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => setShown((n) => n + 1)}
+              >
+                Continue
+              </button>
+            </div>
+          )}
+          {!wide && !questionHeld && (
+            <QuestionCard item={item} onShow={() => setQuestionOpen(true)} />
+          )}
           <Composer
             disabled={!!pending || ended}
             onSend={(content) => send(content, { mode: "workflow" })}

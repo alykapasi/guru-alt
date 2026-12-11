@@ -3765,6 +3765,29 @@ export interface components {
             /** Unpriced Calls */
             unpriced_calls: number;
         };
+        /** LessonBlock */
+        LessonBlock: {
+            /**
+             * Body
+             * @default
+             */
+            body: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "idea" | "example" | "check";
+            /**
+             * Steps
+             * @default []
+             */
+            steps: string[];
+            /**
+             * Title
+             * @default
+             */
+            title: string;
+        };
         /**
          * LessonPlanClosureSubmit
          * @description Whether the learner considers this goal finished. Reopening is the same call with
@@ -3984,6 +4007,8 @@ export interface components {
             admin_action_id?: string | null;
             /** Admin Actor Id */
             admin_actor_id?: string | null;
+            /** Blocks */
+            blocks?: components["schemas"]["LessonBlock"][] | null;
             check_result?: components["schemas"]["CheckResultRead"] | null;
             /** Citations */
             citations: {

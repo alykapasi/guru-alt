@@ -53,6 +53,7 @@ export function ItemPanel({
   ratingDisabled = false,
   finished = false,
   subjectId = null,
+  questionHeld = false,
 }: {
   item: ItemEvent | null;
   detail: string | null;
@@ -63,6 +64,8 @@ export function ItemPanel({
   subjectId?: string | null;
   /** A turn is already in flight, so `onRate` would be swallowed — see Session.tsx. */
   ratingDisabled?: boolean;
+  /** The lesson has not reached its question yet, so the card does not show it early. */
+  questionHeld?: boolean;
 }) {
   const kcId = item?.kcs[0]?.kc_id;
   const { data: kc } = useKC(kcId);
@@ -73,12 +76,15 @@ export function ItemPanel({
       {/* Reopened after it ended there is no question left to show, only what comes next. */}
       {(item || !finished) && (
         <section className="bg-base-100 border-base-300 border-l-accent shadow-sheet rounded-box flex flex-col gap-3 border border-l-4 p-5">
-          <h3 className="text-eyebrow">
-            {/* The highlighter marks what is the learner's to do — only while it still is. */}
-            <span className={finished ? undefined : "hl"}>Your turn</span>
-          </h3>
+          {/* No highlighter here: the lesson's own Your turn block carries it, and it marks one
+              thing per screen. The accent rule says the same thing more quietly. */}
+          <h3 className="text-eyebrow">Your turn</h3>
           {!item ? (
             <p className="text-caption text-base-content/70">Preparing your practice…</p>
+          ) : questionHeld ? (
+            <p className="text-body text-base-content/70">
+              Your question comes at the end of the lesson. Read on, then answer it here.
+            </p>
           ) : (
             <div className="flex flex-col gap-3">
               <p className="text-caption text-base-content/70">{kc?.name ?? "…"}</p>

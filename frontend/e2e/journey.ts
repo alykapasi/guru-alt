@@ -74,3 +74,16 @@ export async function seedSubjectWithPlan(page: Page, goal: string): Promise<str
   await api(page, "post", `/subjects/${subject.id}/lesson-plan`, { goal });
   return subject.id;
 }
+
+/** Read a practice lesson through to its question (Stage B).
+ *
+ * A session opens with a lesson laid out in blocks, and the question is held until the
+ * learner has stepped to the last one. Each Continue reveals the next block; the row goes
+ * away once the question is on screen. */
+export async function readLesson(page: Page): Promise<void> {
+  const lesson = page.getByRole("article", { name: "Guru" }).first();
+  await expect(lesson.getByRole("region", { name: "Idea" })).toBeVisible();
+  const next = page.getByRole("button", { name: "Continue" });
+  while (await next.isVisible()) await next.click();
+  await expect(lesson.getByRole("region", { name: "Your turn" })).toBeVisible();
+}

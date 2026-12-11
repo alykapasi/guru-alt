@@ -2,6 +2,8 @@ import { Sprout } from "lucide-react";
 import { RichText } from "../content/RichText";
 import { CoverageChip, type Coverage } from "./CoverageChip";
 import type { Citation } from "../../api/sse";
+import { LessonBlocks } from "../lessons/LessonBlocks";
+import type { LessonBlock } from "../lessons/lessonBlocks";
 
 /** The study-desk transcript (docs/DESIGN.md): what Guru teaches arrives as a sheet of paper on
  * the desk, marked by a small Guru seal on its top edge; what the learner said is a tinted note
@@ -22,6 +24,8 @@ export function MessageBlock({
   coverage = null,
   sourceCount = 0,
   interrupted = null,
+  blocks = null,
+  shownBlocks,
 }: {
   role: string;
   content: string;
@@ -33,6 +37,10 @@ export function MessageBlock({
   sourceCount?: number;
   /** How the reply was cut short, if it was (S47): `stopped` or `timed_out`. */
   interrupted?: string | null;
+  /** A presented lesson's blocks; when there are any they are shown instead of the prose. */
+  blocks?: LessonBlock[] | null;
+  /** How many of those blocks are on the page (focus mode reveals them one at a time). */
+  shownBlocks?: number;
 }) {
   if (role === "user") {
     return (
@@ -42,6 +50,24 @@ export function MessageBlock({
           {content}
         </p>
       </div>
+    );
+  }
+
+  if (blocks && blocks.length > 0) {
+    return (
+      <article aria-label="Guru" className="flex flex-col gap-3">
+        {adminAttributed && (
+          <span className="text-caption text-base-content/70">Reply to admin</span>
+        )}
+        <LessonBlocks
+          blocks={blocks}
+          shown={shownBlocks}
+          streaming={streaming}
+          citations={citations}
+          onCitationClick={onCitationClick}
+        />
+        {!streaming && <CoverageChip coverage={coverage} sourceCount={sourceCount} />}
+      </article>
     );
   }
 

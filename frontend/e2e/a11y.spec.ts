@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { expectAccessible } from "./a11y";
-import { seedSubjectWithPlan, signIn } from "./journey";
+import { readLesson, seedSubjectWithPlan, signIn } from "./journey";
 
 /** Keyboard and phone-width use of the screens a learner spends their time on (S53). Runs under
  * both the desktop and the phone project; a test about one width says so and skips the other.
@@ -86,6 +86,7 @@ test("on a phone the practice question stays in view and opens in full", async (
   await page.getByRole("button", { name: "Start practice" }).click();
   await expect(page).toHaveURL(/\/app\/lessons\/session\/[0-9a-f-]{36}/);
 
+  await readLesson(page);
   await expect(page.getByText(/In your own words, explain/).first()).toBeVisible();
   await page.getByRole("button", { name: "Show question" }).click();
   const sheet = page.getByRole("dialog", { name: "Practice question" });

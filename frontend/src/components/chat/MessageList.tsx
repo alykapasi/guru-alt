@@ -6,6 +6,7 @@ import type { components } from "../../api/schema";
 import type { CheckResult, Citation } from "../../api/sse";
 import type { PendingTurn } from "../../hooks/useChatConversation";
 import { visitToken } from "../../api/impersonation";
+import { parseLiveBlocks, type LessonBlock } from "../lessons/lessonBlocks";
 
 type Message = components["schemas"]["MessageRead"];
 
@@ -19,6 +20,8 @@ export function MessageList({
   hasEarlier = false,
   isLoadingEarlier = false,
   onLoadEarlier,
+  lessonShown,
+  hideUserContent,
 }: {
   messages: Message[];
   pending: PendingTurn | null;
@@ -29,6 +32,10 @@ export function MessageList({
   hasEarlier?: boolean;
   isLoadingEarlier?: boolean;
   onLoadEarlier?: () => void;
+  /** Focus mode: how many of the lesson's blocks are revealed. Unset shows them all. */
+  lessonShown?: number;
+  /** A message the page sent on the learner's behalf (a session's opener), not shown back. */
+  hideUserContent?: string;
 }) {
   const logRef = useRef<HTMLDivElement>(null);
 
@@ -41,7 +48,7 @@ export function MessageList({
   useEffect(() => {
     const log = logRef.current;
     if (log) log.scrollTop = log.scrollHeight;
-  }, [newestId, pending?.assistantText, pending?.toolCalls.length]);
+  }, [newestId, pending?.assistantText, pending?.toolCalls.length, lessonShown]);
 
   return (
     <div
@@ -78,6 +85,8 @@ export function MessageList({
             coverage={m.coverage}
             sourceCount={m.cited_source_count}
             interrupted={m.interrupted ?? null}
+            blocks={(m.blocks as LessonBlock[] | null | undefined) ?? null}
+            shownBlocks={lessonShown}
           />
           {/* Rendered from the transcript rather than from the stream, so it survives a
               reload and scrolls back with the conversation it belongs to. The turn that
@@ -87,11 +96,13 @@ export function MessageList({
       ))}
       {pending && (
         <>
-          <MessageBlock
-            role="user"
-            content={pending.userContent}
-            adminAttributed={Boolean(visitToken())}
-          />
+          {pending.userContent !== hideUserContent && (
+            <MessageBlock
+              role="user"
+              content={pending.userContent}
+              adminAttributed={Boolean(visitToken())}
+            />
+          )}
           {pending.toolCalls.length > 0 && (
             <div className="flex flex-wrap gap-2">
               {pending.toolCalls.map((tool, i) => (
@@ -104,6 +115,9 @@ export function MessageList({
             content={pending.assistantText}
             streaming
             adminAttributed={Boolean(visitToken())}
+            // Read as it arrives, so a lesson's blocks appear while they are being written.
+            blocks={parseLiveBlocks(pending.assistantText)}
+            shownBlocks={lessonShown}
           />
         </>
       )}
