@@ -509,7 +509,7 @@ export function Admin() {
         <p className="text-body text-error">Could not read the spend report.</p>
       ) : (
         <>
-          <section className="border-base-300 flex flex-wrap gap-8 rounded-box border p-5">
+          <section className="bg-base-100 border-base-300 flex flex-wrap gap-8 rounded-box border p-5">
             <div className="flex flex-col gap-1">
               <span className="text-caption text-base-content/70">Model spend</span>
               <span className="text-h2 tabular-nums">{money(spend.data.cost_usd)}</span>

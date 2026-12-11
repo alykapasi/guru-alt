@@ -16,7 +16,7 @@ export function ActivityCard() {
   const momentum = MOMENTUM_COPY[data.momentum] ?? MOMENTUM_COPY.none;
 
   return (
-    <div className="border-base-300 flex items-center gap-8 rounded-box border p-6">
+    <div className="bg-base-100 border-base-300 flex flex-wrap items-center gap-x-8 gap-y-4 rounded-box border p-6">
       <div className="flex items-center gap-3">
         <span className="bg-accent text-accent-content flex size-11 items-center justify-center rounded-full">
           <Flame size={20} />

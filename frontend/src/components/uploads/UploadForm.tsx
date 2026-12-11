@@ -21,7 +21,7 @@ export function UploadForm({ subjects }: { subjects: Subject[] }) {
   }
 
   return (
-    <div className="border-base-300 flex flex-col gap-4 rounded-box border p-6">
+    <div className="bg-base-100 border-base-300 flex flex-col gap-4 rounded-box border p-6">
       <div className="flex items-center gap-2">
         <label className="text-caption text-base-content/70" htmlFor="upload-subject">
           Subject

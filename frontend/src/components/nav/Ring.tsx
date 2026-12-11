@@ -7,11 +7,14 @@ export function Ring({
   share,
   size = 40,
   dashed = false,
+  done = false,
   children,
 }: {
   share: number;
   size?: number;
   dashed?: boolean;
+  /** Mastered: the arc turns success green. */
+  done?: boolean;
   children?: ReactNode;
 }) {
   const stroke = 3.5;
@@ -43,7 +46,7 @@ export function Ring({
             strokeLinecap="round"
             strokeDasharray={c}
             strokeDashoffset={c * (1 - Math.min(share, 1))}
-            className="stroke-primary transition-[stroke-dashoffset] duration-500"
+            className={`${done ? "stroke-success" : "stroke-primary"} transition-[stroke-dashoffset] duration-500`}
           />
         )}
       </svg>

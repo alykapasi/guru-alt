@@ -39,22 +39,28 @@ export function GoalStep({ sessionId, onGoalCommitted }: GoalStepProps) {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-6 px-6 py-8">
+    <div className="flex w-full flex-col gap-6">
       <div className="flex flex-col gap-2">
-        <h2 className="text-h2">What's your learning goal?</h2>
-        <p className="text-caption text-base-content/70">
-          Tell us what you'd like to learn. We'll refine it together.
+        <h1 className="text-h1">
+          What's your learning <span className="hl">goal</span>?
+        </h1>
+        <p className="text-body text-base-content/70">
+          Say it in your own words. Guru will suggest a sharper version, and you can keep changing
+          it until it is what you mean.
         </p>
       </div>
 
       <div className="flex flex-col gap-4">
         {/* Proposal from the LLM */}
         {proposal && (
-          <div className="flex gap-3">
-            <span className="bg-primary/15 text-primary flex size-8 shrink-0 items-center justify-center rounded-full">
-              <Sprout size={16} />
+          <div className="bg-base-100 border-base-300/70 shadow-sheet rounded-box animate-enter relative mt-2 border px-5 pt-6 pb-5">
+            <span
+              aria-hidden
+              className="bg-primary text-primary-content ring-base-100 absolute -top-3 left-5 grid size-6 place-items-center rounded-full ring-4"
+            >
+              <Sprout size={13} />
             </span>
-            <p className="text-body text-base-content/90 max-w-[75%] whitespace-pre-wrap">
+            <p className="text-body whitespace-pre-wrap">
               {proposal}
               {isStreaming && <span className="animate-pulse">▍</span>}
             </p>
@@ -63,11 +69,14 @@ export function GoalStep({ sessionId, onGoalCommitted }: GoalStepProps) {
 
         {/* Streaming tokens */}
         {isStreaming && tokens && !proposal && (
-          <div className="flex gap-3">
-            <span className="bg-primary/15 text-primary flex size-8 shrink-0 items-center justify-center rounded-full">
-              <Sprout size={16} />
+          <div className="bg-base-100 border-base-300/70 shadow-sheet rounded-box animate-enter relative mt-2 border px-5 pt-6 pb-5">
+            <span
+              aria-hidden
+              className="bg-primary text-primary-content ring-base-100 absolute -top-3 left-5 grid size-6 place-items-center rounded-full ring-4"
+            >
+              <Sprout size={13} />
             </span>
-            <p className="text-body text-base-content/90 max-w-[75%] whitespace-pre-wrap">
+            <p className="text-body whitespace-pre-wrap">
               {tokens}
               <span className="animate-pulse">▍</span>
             </p>
@@ -105,7 +114,7 @@ export function GoalStep({ sessionId, onGoalCommitted }: GoalStepProps) {
               ? "Or say what to change…"
               : "E.g., 'Learn Python for data analysis' or 'Improve my algebra skills'…"
           }
-          className="textarea textarea-bordered text-body w-full resize-none"
+          className="textarea text-body bg-base-100 w-full resize-none"
           rows={3}
           disabled={isStreaming || !!committedGoal || !sessionId}
         />

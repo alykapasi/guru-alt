@@ -48,16 +48,16 @@ export function CommitStep({ curriculum, sourceIds, onBack }: CommitStepProps) {
   const totalKCs = curriculum.topics.reduce((sum, topic) => sum + topic.kcs.length, 0);
 
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-6 px-6 py-8">
+    <div className="flex w-full flex-col gap-6">
       <div className="flex flex-col gap-2">
-        <h2 className="text-h2">Create your subject</h2>
+        <h1 className="text-h1">Create your subject</h1>
         <p className="text-caption text-base-content/70">
           Review the summary and create your personalized learning subject.
         </p>
       </div>
 
       {/* Summary Card */}
-      <div className="card bg-base-100 border border-primary border-opacity-30 p-6">
+      <div className="rounded-box bg-base-100 border-base-300 border p-6">
         <div className="flex flex-col gap-4">
           <div className="flex items-start gap-3">
             <BookOpen size={20} className="text-primary shrink-0 mt-0.5" />

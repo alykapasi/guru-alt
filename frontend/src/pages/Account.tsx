@@ -33,7 +33,7 @@ export function Account() {
         <h2 className="text-h2">Preferences</h2>
         <p className="text-body text-base-content/70">
           How Guru teaches you everywhere. You can override any of these for one subject under
-          Subject settings on its Lessons page.
+          Subject settings on its own page.
         </p>
         <PreferenceControls />
         <MemorySwitch />
@@ -111,9 +111,8 @@ function MemorySwitch() {
         <span className="text-caption text-base-content/70">
           When this is off, Guru won&apos;t save new memories from your conversations, and nothing
           you say while it&apos;s off is saved later. What it already remembers stays until you
-          forget it on the Memory page. Your learner profile on the Dashboard also stops reading
-          what you type, and never reads what you typed while this was off; your answers still
-          count.
+          forget it on the Memory page. Your learner profile on Progress also stops reading what you
+          type, and never reads what you typed while this was off; your answers still count.
         </span>
       </span>
     </label>

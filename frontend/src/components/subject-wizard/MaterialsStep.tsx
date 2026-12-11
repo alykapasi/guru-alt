@@ -31,9 +31,9 @@ export function MaterialsStep({ goal, value, onChange, onNext }: MaterialsStepPr
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-6 px-6 py-8">
+    <div className="flex w-full flex-col gap-6">
       <div className="flex flex-col gap-2">
-        <h2 className="text-h2">Add learning materials</h2>
+        <h1 className="text-h1">Add learning materials</h1>
         {goal && <p className="text-body">Goal: {goal}</p>}
         <p className="text-caption text-base-content/70">
           Optional. Pick files to build the curriculum from, or press Next to go without.

@@ -25,8 +25,20 @@ export function ChatIndex() {
   }
 
   return (
-    <main id="main" tabIndex={-1} className="outline-none flex flex-1 items-center justify-center">
-      <p className="text-body text-base-content/70">Start a conversation to begin.</p>
+    <main
+      id="main"
+      tabIndex={-1}
+      className="flex flex-1 items-center justify-center px-6 outline-none"
+    >
+      <div className="flex max-w-md flex-col gap-3">
+        <h1 className="text-h1">
+          Ask <span className="hl">anything</span>
+        </h1>
+        <p className="text-body text-base-content/70">
+          Start a conversation to begin. Chat is for questions outside a lesson: Guru answers from
+          your subject&apos;s materials when it has them, and says when it doesn&apos;t.
+        </p>
+      </div>
     </main>
   );
 }

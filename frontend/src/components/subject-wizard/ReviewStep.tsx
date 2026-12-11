@@ -104,9 +104,9 @@ export function ReviewStep({
   const isNextDisabled = !curriculum.subject_name.trim() || curriculum.topics.length === 0;
 
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-6 px-6 py-8">
+    <div className="flex w-full flex-col gap-6">
       <div className="flex flex-col gap-2">
-        <h2 className="text-h2">Review your curriculum</h2>
+        <h1 className="text-h1">Review your curriculum</h1>
         <p className="text-caption text-base-content/70">
           Edit the subject, topics, and knowledge components. You can rename, remove, or regenerate.
         </p>
@@ -114,7 +114,7 @@ export function ReviewStep({
 
       <div className="flex flex-col gap-6">
         {/* Subject Card */}
-        <div className="card bg-base-100 border border-base-300 p-4">
+        <div className="rounded-box bg-base-100 border-base-300 border p-4">
           <div className="flex flex-col gap-3">
             <p className="text-body font-medium">Subject</p>
             <input
@@ -135,7 +135,7 @@ export function ReviewStep({
         </div>
 
         {/* Topics Card */}
-        <div className="card bg-base-100 border border-base-300 p-4">
+        <div className="rounded-box bg-base-100 border-base-300 border p-4">
           <div className="flex flex-col gap-3">
             <p className="text-body font-medium">Topics ({curriculum.topics.length})</p>
 
@@ -146,7 +146,7 @@ export function ReviewStep({
             {curriculum.topics.map((topic, topicIndex) => (
               <div
                 key={topicIndex}
-                className="flex flex-col gap-3 rounded-field border border-base-300 bg-base-200/30 p-3"
+                className="flex flex-col gap-3 rounded-field border border-base-300 bg-base-200 p-3"
               >
                 {/* Topic Header */}
                 <div className="flex items-center justify-between gap-2">

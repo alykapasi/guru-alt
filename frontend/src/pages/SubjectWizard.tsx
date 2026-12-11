@@ -47,17 +47,32 @@ export function SubjectWizard() {
   const reached = STEPS.findIndex((s) => s.key === step);
 
   return (
-    <div className="flex flex-col gap-8">
-      {/* Progress Indicator */}
-      <div className="mx-auto w-full max-w-2xl px-6">
-        <ul className="steps w-full" aria-label="Steps">
-          {STEPS.map((s, i) => (
-            <li key={s.key} className={`step ${i <= reached ? "step-primary" : ""}`}>
+    <div className="mx-auto flex w-full max-w-2xl flex-col gap-8">
+      {/* Where the learner is: the same spine a lesson uses, so setting up a subject reads
+          as the first steps of learning it rather than a form. */}
+      <ol aria-label="Steps" className="flex w-full max-w-md gap-2">
+        {STEPS.map((s, i) => (
+          <li
+            key={s.key}
+            aria-current={i === reached ? "step" : undefined}
+            className="flex min-w-0 flex-1 flex-col gap-1.5"
+          >
+            <span
+              aria-hidden
+              className={`h-1.5 rounded-full ${
+                i < reached ? "bg-primary" : i === reached ? "bg-accent" : "bg-base-300"
+              }`}
+            />
+            <span
+              className={`text-caption truncate ${
+                i === reached ? "text-base-content font-semibold" : "text-base-content/70"
+              }`}
+            >
               {s.label}
-            </li>
-          ))}
-        </ul>
-      </div>
+            </span>
+          </li>
+        ))}
+      </ol>
 
       {/* Step Content */}
       {step === "goal" && (
@@ -70,15 +85,15 @@ export function SubjectWizard() {
 
       {step === "materials" &&
         (generate.isPending ? (
-          <div className="mx-auto flex w-full max-w-2xl flex-col items-center justify-center gap-4 px-6 py-16">
+          <div className="flex w-full flex-col items-center justify-center gap-4 py-16">
             <Loader className="text-primary animate-spin" size={32} />
             <p className="text-body text-base-content/70">Designing your curriculum…</p>
           </div>
         ) : (
           <>
             {generate.isError && (
-              <div className="mx-auto w-full max-w-2xl px-6">
-                <div className="flex items-start gap-3 rounded-box border border-error bg-error/5 p-4">
+              <div className="w-full">
+                <div className="rounded-box border-error bg-base-100 flex items-start gap-3 border p-4">
                   <AlertCircle size={16} className="text-error shrink-0 mt-0.5" />
                   <p className="text-caption text-error">
                     Couldn't design the curriculum. Press Next to try again.

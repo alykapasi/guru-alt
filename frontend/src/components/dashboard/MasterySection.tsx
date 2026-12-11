@@ -9,8 +9,10 @@ export function MasterySection() {
   const selectedId = pickedId ?? subjects?.[0]?.id ?? null;
 
   return (
-    <div className="border-base-300 flex flex-col gap-5 rounded-box border p-6">
-      <h2 className="text-h2">Mastery</h2>
+    <section aria-labelledby="map" className="flex flex-col gap-5">
+      <h2 id="map" className="text-h2">
+        Your map
+      </h2>
       {!subjects || subjects.length === 0 ? (
         <p className="text-caption text-base-content/70">No subjects yet.</p>
       ) : (
@@ -19,6 +21,6 @@ export function MasterySection() {
           {selectedId && <SubjectMasteryView key={selectedId} subjectId={selectedId} />}
         </>
       )}
-    </div>
+    </section>
   );
 }

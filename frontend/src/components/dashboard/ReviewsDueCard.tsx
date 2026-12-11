@@ -39,7 +39,7 @@ export function ReviewsDueCard() {
   const { data } = useReviewsDue();
 
   return (
-    <div className="border-base-300 flex flex-col gap-3 rounded-box border p-6">
+    <div className="bg-base-100 border-base-300 flex flex-col gap-3 rounded-box border p-6">
       <h2 className="text-h2 flex items-center gap-2">
         <CalendarClock size={18} className="text-primary" />
         Due for review
