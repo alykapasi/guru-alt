@@ -3,8 +3,9 @@ import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { PageShell } from "./PageShell";
+import { setViewportWide } from "../test/viewport";
 
-vi.mock("./NavBar", () => ({ NavBar: () => <nav aria-label="Main" /> }));
+vi.mock("./nav/Rail", () => ({ Rail: () => <nav aria-label="Main" />, RailContents: () => null }));
 vi.mock("./ImpersonationBanner", () => ({ ImpersonationBanner: () => null }));
 
 describe("PageShell", () => {
@@ -20,7 +21,8 @@ describe("PageShell", () => {
     expect(screen.getByRole("main")).toHaveAttribute("tabindex", "-1");
   });
 
-  it("keeps its bar while a page's code is still loading", async () => {
+  it("keeps its rail while a page's code is still loading", async () => {
+    setViewportWide(true);
     const NeverLoads = lazy(() => new Promise<never>(() => {}));
     render(
       <MemoryRouter initialEntries={["/app/x"]}>

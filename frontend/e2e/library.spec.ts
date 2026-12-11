@@ -88,7 +88,7 @@ test("an ingested document can be built into a subject, and is filed under it", 
 
   await page.getByRole("button", { name: "Next" }).click();
   await page.getByRole("button", { name: "Create subject" }).click();
-  await expect(page).toHaveURL(/\/app\/lessons\?subject_id=[0-9a-f-]{36}/);
+  await expect(page).toHaveURL(/\/app\/lessons\?subject=[0-9a-f-]{36}/);
 
   // Committing a subject with material reassigns that material to it, so the document is no
   // longer loose in the library — it belongs to the thing it was used to build. Filtering to

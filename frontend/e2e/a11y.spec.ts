@@ -82,7 +82,7 @@ test("on a phone the practice question stays in view and opens in full", async (
   test.skip(!phone(), "phone layout");
   await signIn(page);
   const subjectId = await seedSubjectWithPlan(page, `Understand eigenvalues ${Date.now()}`);
-  await page.goto(`/app/lessons?subject_id=${subjectId}`);
+  await page.goto(`/app/lessons?subject=${subjectId}`);
   await page.getByRole("button", { name: "Start practice" }).click();
   await expect(page).toHaveURL(/\/app\/lessons\/session\/[0-9a-f-]{36}/);
 
@@ -101,9 +101,11 @@ test("on a phone the navigation is a menu", async ({ page }) => {
   test.skip(!phone(), "phone layout");
   await signIn(page);
   await page.goto("/app/dashboard");
-  // A <summary> is a disclosure control, not a button, to the accessibility tree.
-  await page.getByRole("group", { name: "Menu", exact: true }).locator("summary").click();
-  await page.getByRole("link", { name: "Notes" }).click();
+  await page.getByRole("button", { name: "Menu", exact: true }).click();
+  const sheet = page.getByRole("dialog", { name: "Menu" });
+  await expectAccessible(page);
+  await sheet.getByRole("link", { name: "Notes" }).click();
+  await expect(sheet).toBeHidden();
   await expect(page).toHaveURL(/\/app\/notes/);
   await noSidewaysScroll(page);
   await expectAccessible(page);

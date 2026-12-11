@@ -17,7 +17,7 @@ export function CommitStep({ curriculum, sourceIds, onBack }: CommitStepProps) {
   // When a successful subject is created, navigate to lessons
   useEffect(() => {
     if (commitSubject.data) {
-      navigate(`/app/lessons?subject_id=${commitSubject.data.id}`);
+      navigate(`/app/lessons?subject=${commitSubject.data.id}`);
     }
   }, [commitSubject.data, navigate]);
 

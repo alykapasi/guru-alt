@@ -1,7 +1,7 @@
 /* Self-hosted fonts (not a Google Fonts <link>) — works offline. */
-/* Variable faces (docs/DESIGN.md): Fraunces with its SOFT axis for titles, Atkinson Hyperlegible
+/* Variable faces (docs/DESIGN.md): Gabarito, rounded and heavy, for titles; Atkinson Hyperlegible
    Next for reading. One file each covers every weight in use. */
-@import "@fontsource-variable/fraunces/full.css";
+@import "@fontsource-variable/gabarito/index.css";
 @import "@fontsource-variable/atkinson-hyperlegible-next/index.css";
 
 @import "./theme/theme.css";

@@ -2,16 +2,14 @@ import { useState } from "react";
 import { useLocation } from "react-router-dom";
 import { LazyOutlet } from "../layout/LazyOutlet";
 import { PanelLeft } from "lucide-react";
-import { ImpersonationBanner } from "../ImpersonationBanner";
-import { NavBar } from "../NavBar";
-import { SkipLink } from "../layout/SkipLink";
+import { AppFrame } from "../nav/AppFrame";
 import { SidePanel } from "../layout/SidePanel";
 import { useMediaQuery, WIDE_QUERY } from "../../hooks/useMediaQuery";
 import { ConversationSidebar } from "./ConversationSidebar";
 
 /** Full-height two-pane layout for the chat route — breaks out of PageShell's centered
- * max-w-[1280px] content column, since a sidebar + transcript needs the full viewport
- * width/height below the nav, not a centered text column. Below the wide breakpoint the
+ * max-w content column, since a sidebar + transcript needs the full viewport
+ * width/height beside the rail, not a centered text column. Below the wide breakpoint the
  * conversation list is a drawer, so the transcript keeps the whole width (S53). */
 export function ChatShell() {
   const wide = useMediaQuery(WIDE_QUERY);
@@ -25,12 +23,7 @@ export function ChatShell() {
   const drawerOpen = drawer.open && drawer.at === pathname;
 
   return (
-    <div className="bg-base-100 flex h-svh flex-col">
-      <SkipLink />
-      {/* This route is the likeliest reason to be viewing an account at all, so it is the
-          likeliest place to forget that you are (P10). */}
-      <ImpersonationBanner />
-      <NavBar />
+    <AppFrame fill>
       {!wide && (
         <div className="border-base-300 flex items-center border-b px-4 py-2">
           <button
@@ -55,6 +48,6 @@ export function ChatShell() {
         </SidePanel>
         <LazyOutlet />
       </div>
-    </div>
+    </AppFrame>
   );
 }

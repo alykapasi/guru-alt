@@ -22,7 +22,7 @@ test("an eligible learner's graded answer is labelled blind in the portal", asyn
   const account = await signIn(learner);
   markEligible(account.email);
   const subjectId = await seedSubjectWithPlan(learner, `Understand eigenvalues ${Date.now()}`);
-  await learner.goto(`/app/lessons?subject_id=${subjectId}`);
+  await learner.goto(`/app/lessons?subject=${subjectId}`);
   await learner.getByRole("button", { name: "Start practice" }).click();
   await expect(learner.getByRole("complementary").getByText(/In your own words/)).toBeVisible();
   const stream = learner.waitForResponse(

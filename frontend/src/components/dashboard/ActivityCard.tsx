@@ -18,7 +18,7 @@ export function ActivityCard() {
   return (
     <div className="border-base-300 flex items-center gap-8 rounded-box border p-6">
       <div className="flex items-center gap-3">
-        <span className="bg-accent/15 text-accent flex size-11 items-center justify-center rounded-full">
+        <span className="bg-accent text-accent-content flex size-11 items-center justify-center rounded-full">
           <Flame size={20} />
         </span>
         <div>

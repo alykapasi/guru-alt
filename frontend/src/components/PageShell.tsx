@@ -1,25 +1,17 @@
 import { LazyOutlet } from "./layout/LazyOutlet";
-import { ImpersonationBanner } from "./ImpersonationBanner";
-import { NavBar } from "./NavBar";
-import { SkipLink } from "./layout/SkipLink";
+import { AppFrame } from "./nav/AppFrame";
 
-/** Layout for every route under /app: top nav + content area. */
+/** Layout for the ordinary pages under /app: the rail, and the page on the desk. */
 export function PageShell() {
   return (
-    <div className="bg-base-100 min-h-svh">
-      <SkipLink />
-      {/* Above the nav rather than inside the content: an administrator who has forgotten
-          whose account they are reading is exactly the person who will not notice a notice
-          that scrolls away (P10). */}
-      <ImpersonationBanner />
-      <NavBar />
+    <AppFrame>
       <main
         id="main"
         tabIndex={-1}
-        className="outline-none mx-auto max-w-[1280px] px-4 py-12 sm:px-6"
+        className="mx-auto w-full max-w-[1120px] flex-1 px-4 py-8 outline-none sm:px-8 lg:py-12"
       >
         <LazyOutlet />
       </main>
-    </div>
+    </AppFrame>
   );
 }

@@ -31,7 +31,7 @@ async function startPractice(page: Page, goal: string): Promise<void> {
   await signIn(page);
   const subjectId = await seedSubjectWithPlan(page, goal);
 
-  await page.goto(`/app/lessons?subject_id=${subjectId}`);
+  await page.goto(`/app/lessons?subject=${subjectId}`);
   await page.getByRole("button", { name: "Start practice" }).click();
   await expect(page).toHaveURL(/\/app\/lessons\/session\/[0-9a-f-]{36}/);
 }

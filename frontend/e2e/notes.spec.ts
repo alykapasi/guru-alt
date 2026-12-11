@@ -24,7 +24,7 @@ type Note = {
 async function practisedNote(page: Page): Promise<string> {
   await signIn(page);
   const subjectId = await seedSubjectWithPlan(page, `Understand eigenvalues ${Date.now()}`);
-  await page.goto(`/app/lessons?subject_id=${subjectId}`);
+  await page.goto(`/app/lessons?subject=${subjectId}`);
   await page.getByRole("button", { name: "Start practice" }).click();
   await expect(page.getByRole("complementary").getByText(/In your own words/)).toBeVisible();
   const stream = page.waitForResponse(

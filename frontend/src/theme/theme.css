@@ -14,35 +14,36 @@
   default: true;
   color-scheme: light;
 
-  /* Paper (cards, sheets), desk (the page behind lessons and chat), and borders. */
-  --color-base-100: oklch(98.6% 0.005 80);
-  --color-base-200: oklch(95.6% 0.011 78.3);
-  --color-base-300: oklch(90.5% 0.016 78.3);
-  --color-base-content: oklch(26% 0.012 61);
+  /* Paper (cards, sheets, the lesson), desk (the rail and the page behind paper), lines. */
+  --color-base-100: #ffffff;
+  --color-base-200: #eef0f9;
+  --color-base-300: #e1e4f0;
+  --color-base-content: #1b1f3b;
 
-  /* 48% rather than 52.6% (S53): primary text on its own 10% tint — the active nav link, the
-     chosen mode — measured 4.2:1 and needs 4.5:1. */
-  --color-primary: oklch(48% 0.094 178.3);
-  --color-primary-content: oklch(98% 0.01 178.3);
-  --color-secondary: oklch(51.4% 0.019 191.9);
-  --color-secondary-content: oklch(98% 0.01 191.9);
-  --color-accent: oklch(71.5% 0.148 55.4);
-  --color-accent-content: oklch(20% 0.03 55.4);
-  --color-neutral: oklch(51% 0.015 75.3);
-  --color-neutral-content: oklch(96.2% 0.009 84.6);
+  /* Blue ink: every action, link, focus ring and mastery ring. */
+  --color-primary: #2f45d8;
+  --color-primary-content: #ffffff;
+  /* Soft ink: secondary text that still clears 4.5:1 on paper and desk. */
+  --color-secondary: #545a7c;
+  --color-secondary-content: #ffffff;
+  /* The highlighter: "this is yours to do". Always with dark ink on it, in both themes. */
+  --color-accent: #ffe14d;
+  --color-accent-content: #1b1f3b;
+  --color-neutral: #1b1f3b;
+  --color-neutral-content: #ffffff;
 
-  --color-info: oklch(70% 0.12 220);
-  --color-info-content: oklch(98% 0.01 220);
-  --color-success: oklch(49% 0.13 146);
-  --color-success-content: oklch(98% 0.01 146);
-  --color-warning: oklch(50% 0.1 70);
-  --color-warning-content: oklch(98% 0.01 70);
-  --color-error: oklch(54% 0.182 24.5);
-  --color-error-content: oklch(98% 0.01 24.5);
+  --color-info: #2f6fb0;
+  --color-info-content: #ffffff;
+  --color-success: #137a4c;
+  --color-success-content: #ffffff;
+  --color-warning: #8a5a00;
+  --color-warning-content: #ffffff;
+  --color-error: #c4283a;
+  --color-error-content: #ffffff;
 
   --radius-selector: 0.5rem;
-  --radius-field: 0.625rem;
-  --radius-box: 1rem;
+  --radius-field: 0.75rem;
+  --radius-box: 1.125rem;
   --size-selector: 0.25rem;
   --size-field: 0.25rem;
   --border: 1px;
@@ -55,33 +56,33 @@
   prefersdark: true;
   color-scheme: dark;
 
-  /* In the dark the desk sits *below* the paper, as it does in the light. */
-  --color-base-100: oklch(25.5% 0.006 174);
-  --color-base-200: oklch(21.5% 0.006 179.2);
-  --color-base-300: oklch(33% 0.01 151.5);
-  --color-base-content: oklch(94.8% 0.009 78.3);
+  /* In the dark the desk sits below the paper, as it does in the light. */
+  --color-base-100: #161a31;
+  --color-base-200: #0f1328;
+  --color-base-300: #2a2f4e;
+  --color-base-content: #e9ebf7;
 
-  --color-primary: oklch(63.9% 0.114 178.2);
-  --color-primary-content: oklch(20% 0.02 178.2);
-  --color-secondary: oklch(70% 0.03 191.9);
-  --color-secondary-content: oklch(20% 0.02 191.9);
-  --color-accent: oklch(75.3% 0.146 61.6);
-  --color-accent-content: oklch(20% 0.03 61.6);
-  --color-neutral: oklch(65% 0.015 75.3);
-  --color-neutral-content: oklch(20% 0.01 75.3);
+  --color-primary: #8f9dff;
+  --color-primary-content: #0f1328;
+  --color-secondary: #a8aecd;
+  --color-secondary-content: #0f1328;
+  --color-accent: #ffe14d;
+  --color-accent-content: #1b1f3b;
+  --color-neutral: #e9ebf7;
+  --color-neutral-content: #0f1328;
 
-  --color-info: oklch(75% 0.1 220);
-  --color-info-content: oklch(20% 0.01 220);
-  --color-success: oklch(70% 0.15 146);
-  --color-success-content: oklch(20% 0.02 146);
-  --color-warning: oklch(80% 0.14 83.9);
-  --color-warning-content: oklch(20% 0.03 83.9);
-  --color-error: oklch(68% 0.17 24.5);
-  --color-error-content: oklch(20% 0.02 24.5);
+  --color-info: #8cc4ff;
+  --color-info-content: #0f1328;
+  --color-success: #55d095;
+  --color-success-content: #0f1328;
+  --color-warning: #f2c14e;
+  --color-warning-content: #0f1328;
+  --color-error: #ff8a8a;
+  --color-error-content: #0f1328;
 
   --radius-selector: 0.5rem;
-  --radius-field: 0.625rem;
-  --radius-box: 1rem;
+  --radius-field: 0.75rem;
+  --radius-box: 1.125rem;
   --size-selector: 0.25rem;
   --size-field: 0.25rem;
   --border: 1px;
@@ -90,7 +91,7 @@
 }
 
 @theme {
-  --font-display: "Fraunces Variable", "Fraunces", ui-serif, serif;
+  --font-display: "Gabarito Variable", "Gabarito", ui-rounded, system-ui, sans-serif;
   --font-sans: "Atkinson Hyperlegible Next Variable", ui-sans-serif, system-ui, sans-serif;
 
   /* Motion tokens — reference these, not ad hoc transition-all durations. */
@@ -102,7 +103,7 @@
   --duration-enter: 220ms;
 
   /* The one shadow (docs/DESIGN.md): paper resting on the desk. */
-  --shadow-sheet: 0 1px 2px oklch(30% 0.02 61 / 0.06), 0 4px 16px -4px oklch(30% 0.02 61 / 0.08);
+  --shadow-sheet: 0 1px 2px #1b1f3b14, 0 6px 20px -8px #1b1f3b1f;
 
   /* A comfortable reading measure for prose and maths. */
   --container-reading: 68ch;
@@ -132,23 +133,21 @@
    because Tailwind's preflight had already flattened the browser default. */
 @utility text-display {
   font-family: var(--font-display);
-  font-variation-settings: "SOFT" 50;
-  font-weight: 600;
-  font-size: 3.5rem;
-  line-height: 3.75rem;
-  letter-spacing: -0.01em;
+  font-weight: 850;
+  font-size: 4rem;
+  line-height: 4.25rem;
+  letter-spacing: -0.02em;
 }
 @utility text-h1 {
   font-family: var(--font-display);
-  font-variation-settings: "SOFT" 50;
-  font-weight: 600;
+  font-weight: 800;
+  letter-spacing: -0.01em;
   font-size: 2.25rem;
   line-height: 2.75rem;
 }
 @utility text-h2 {
   font-family: var(--font-display);
-  font-variation-settings: "SOFT" 50;
-  font-weight: 600;
+  font-weight: 750;
   font-size: 1.5rem;
   line-height: 2rem;
 }
@@ -171,19 +170,43 @@
   line-height: 1.25rem;
 }
 
-/* Block labels: "Worked example", "Your turn". */
+/* Block labels: "Worked example", "Your turn". Sentence case in the title face, not spaced
+   capitals. */
 @utility text-eyebrow {
-  font-family: var(--font-sans);
-  font-weight: 600;
-  font-size: 0.75rem;
-  line-height: 1rem;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-family: var(--font-display);
+  font-weight: 750;
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}
+
+/* The highlighter swipe — the one bold device. It marks what is the learner's to do: the next
+   lesson, the idea they are on, the label of the node they are looking at. Dark ink always. In
+   the dark a swipe would read as a stain, so it fills the line instead. */
+@utility hl {
+  color: var(--color-accent-content);
+  padding: 0 0.18em;
+  margin: 0 -0.18em;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  background: linear-gradient(
+      100deg,
+      transparent 0.12em,
+      var(--color-accent) 0.22em,
+      var(--color-accent) calc(100% - 0.3em),
+      transparent calc(100% - 0.12em)
+    )
+    0 88% / 100% 66% no-repeat;
+  [data-theme="guru-dark"] & {
+    background-size: 100% 100%;
+    background-position: 0 0;
+    border-radius: 0.12em;
+  }
 }
 
 body {
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   background-color: var(--color-base-100);
+  font-size: 1.0625rem;
   color: var(--color-base-content);
 }

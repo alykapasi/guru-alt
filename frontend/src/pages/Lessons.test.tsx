@@ -23,18 +23,22 @@ function json(body: unknown) {
   });
 }
 
-function renderPage(subjects: unknown[], plan: unknown = []) {
+function renderPage(subjects: unknown[], plan: unknown = [], search = "") {
   vi.stubGlobal(
     "fetch",
     vi.fn((input: RequestInfo | URL) => {
       const url = input instanceof Request ? input.url : String(input);
       if (url.includes("/lesson-plan")) return Promise.resolve(json(plan));
+      if (url.includes("/mastery"))
+        return Promise.resolve(json({ assessed_kcs: 0, total_kcs: 1, topics: [] }));
+      if (url.includes("/kcs/"))
+        return Promise.resolve(json({ id: "k-1", name: "Gradient boosting" }));
       return Promise.resolve(json(url.match(/\/subjects(\?|$)/) ? subjects : []));
     }),
   );
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[`/app/lessons${search}`]}>
       <QueryClientProvider client={client}>
         <Lessons />
       </QueryClientProvider>
@@ -64,7 +68,7 @@ describe("a subject of one's own", () => {
   const OWNED = { ...SUBJECT, id: "s-2", owner_learner_id: "me" };
 
   it("keeps its settings, sources and sharing in one section, folded until asked for", async () => {
-    renderPage([OWNED]);
+    renderPage([OWNED], [], "?subject=s-2");
     const section = await screen.findByText("Subject settings");
     expect(screen.queryByText("Settings for this subject")).toBeNull();
     expect(screen.queryByText("Sources and sharing")).toBeNull();
@@ -74,13 +78,13 @@ describe("a subject of one's own", () => {
   });
 
   it("still offers a curated subject's teaching settings, without sharing", async () => {
-    renderPage([SUBJECT]);
+    renderPage([SUBJECT], [], "?subject=s-1");
     expect(await screen.findByText("Subject settings")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Request publication" })).toBeNull();
   });
 
   it("heads each part of the settings the same way", async () => {
-    renderPage([OWNED]);
+    renderPage([OWNED], [], "?subject=s-2");
     const summary = await screen.findByText("Subject settings");
     fireEvent.click(summary);
     const section = summary.closest("details")!;
@@ -112,15 +116,30 @@ describe("the plan's goal", () => {
   });
 
   it("is not repeated when it is the subject's own name", async () => {
-    renderPage([SUBJECT], plan("Financial Machine Learning"));
+    renderPage([SUBJECT], plan("Financial Machine Learning"), "?subject=s-1");
     await screen.findByRole("button", { name: /Start practice/ });
     expect(screen.queryByText(/^Goal:/)).toBeNull();
   });
 
   it("is shown when it says more than the name", async () => {
-    renderPage([SUBJECT], plan("Price options with gradient-boosted trees"));
+    renderPage([SUBJECT], plan("Price options with gradient-boosted trees"), "?subject=s-1");
     expect(
       await screen.findByText("Goal: Price options with gradient-boosted trees"),
     ).toBeInTheDocument();
+  });
+});
+
+describe("today", () => {
+  it("names the next idea under the highlighter and offers to start it", async () => {
+    renderPage([SUBJECT], {
+      goal: null,
+      goal_status: null,
+      deferred_kc_count: 0,
+      steps: [{ order: 1, kc_id: "k-1", status: "active", step_type: "kc" }],
+    });
+    const next = await screen.findByText("Gradient boosting");
+    expect(next).toHaveClass("hl");
+    expect(screen.getByRole("button", { name: /Start lesson/ })).toBeEnabled();
+    expect(screen.getByText("Next up in Financial Machine Learning")).toBeInTheDocument();
   });
 });
