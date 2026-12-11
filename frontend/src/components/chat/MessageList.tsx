@@ -49,11 +49,12 @@ export function MessageList({
       role="log"
       aria-live="off"
       aria-label="Conversation"
-      className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-5 overflow-y-auto px-4 py-8 sm:px-6"
+      className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 overflow-y-auto px-4 py-8 sm:px-6"
     >
       {goal && (
-        <p className="text-caption text-base-content/70 border-base-300 -mt-2 border-b pb-4">
-          Goal: {goal}
+        <p className="text-caption text-base-content/80 flex items-baseline gap-2">
+          <span className="text-eyebrow text-primary">Goal</span>
+          <span>{goal}</span>
         </p>
       )}
       {hasEarlier && (
@@ -92,7 +93,7 @@ export function MessageList({
             adminAttributed={Boolean(visitToken())}
           />
           {pending.toolCalls.length > 0 && (
-            <div className="flex flex-wrap gap-2 pl-11">
+            <div className="flex flex-wrap gap-2">
               {pending.toolCalls.map((tool, i) => (
                 <ToolCallChip key={i} tool={tool} />
               ))}
@@ -107,7 +108,7 @@ export function MessageList({
         </>
       )}
       {awaitingGoalAccept && (
-        <button onClick={onAcceptGoal} className="btn btn-outline btn-primary btn-sm ml-11 w-fit">
+        <button onClick={onAcceptGoal} className="btn btn-primary animate-enter w-fit">
           Sounds good, let's start
         </button>
       )}

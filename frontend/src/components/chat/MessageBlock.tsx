@@ -3,9 +3,9 @@ import { RichText } from "../content/RichText";
 import { CoverageChip, type Coverage } from "./CoverageChip";
 import type { Citation } from "../../api/sse";
 
-/** Flat message blocks, no bubbles — Claude.ai-style. Same visual language as the landing
- * page's ProductPreview mock (Sprout avatar for the tutor, plain right-aligned text for the
- * learner) so the marketing preview and the real thing actually match.
+/** The study-desk transcript (docs/DESIGN.md): what Guru teaches arrives as a sheet of paper on
+ * the desk, marked by a small Guru seal on its top edge; what the learner said is a tinted note
+ * on the right, at full contrast, because it is their own words and not secondary text.
  *
  * The tutor's side goes through the shared renderer, so a derivation, a table, or a code
  * sample arrives as the thing it is rather than as its source syntax (S53). The learner's own
@@ -36,24 +36,32 @@ export function MessageBlock({
 }) {
   if (role === "user") {
     return (
-      <div className="flex flex-col items-end gap-1">
+      <div className="animate-enter flex flex-col items-end gap-1">
         {adminAttributed && <span className="text-caption text-base-content/70">Admin</span>}
-        <p className="text-body text-base-content/70 max-w-[75%] whitespace-pre-wrap">{content}</p>
+        <p className="text-body bg-primary/10 rounded-box max-w-[85%] rounded-br-md px-4 py-2.5 whitespace-pre-wrap sm:max-w-[75%]">
+          {content}
+        </p>
       </div>
     );
   }
 
   return (
-    <div className="flex gap-3">
-      <span className="bg-primary/15 text-primary flex size-8 shrink-0 items-center justify-center rounded-full">
-        <Sprout size={16} />
+    <article
+      aria-label="Guru"
+      className="animate-enter bg-base-100 border-base-300/70 shadow-sheet rounded-box relative mt-2 border px-5 pt-6 pb-5"
+    >
+      <span
+        aria-hidden="true"
+        className="bg-primary text-primary-content ring-base-200 absolute -top-3 left-5 flex size-6 items-center justify-center rounded-full ring-4"
+      >
+        <Sprout size={13} strokeWidth={2} />
       </span>
-      <div className="text-base-content/90 min-w-0 max-w-[75%]">
+      <div className="text-base-content min-w-0">
         {adminAttributed && (
           <span className="text-caption text-base-content/70">Reply to admin</span>
         )}
         <RichText content={content} citations={citations} onCitationClick={onCitationClick} />
-        {streaming && <span className="animate-pulse">▍</span>}
+        {streaming && <span className="text-primary animate-pulse">▍</span>}
         {interrupted === "stopped" && <p className="text-caption text-base-content/70">Stopped</p>}
         {interrupted === "timed_out" && (
           <p className="text-caption text-base-content/70">
@@ -62,6 +70,6 @@ export function MessageBlock({
         )}
         {!streaming && <CoverageChip coverage={coverage} sourceCount={sourceCount} />}
       </div>
-    </div>
+    </article>
   );
 }

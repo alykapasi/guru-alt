@@ -1,8 +1,8 @@
 /* Self-hosted fonts (not a Google Fonts <link>) — works offline. */
-@import "@fontsource/fraunces/600.css";
-@import "@fontsource/inter/400.css";
-@import "@fontsource/inter/500.css";
-@import "@fontsource/inter/600.css";
+/* Variable faces (docs/DESIGN.md): Fraunces with its SOFT axis for titles, Atkinson Hyperlegible
+   Next for reading. One file each covers every weight in use. */
+@import "@fontsource-variable/fraunces/full.css";
+@import "@fontsource-variable/atkinson-hyperlegible-next/index.css";
 
 @import "./theme/theme.css";
 /* After the theme, so it can read its tokens. */

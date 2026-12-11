@@ -1,6 +1,6 @@
 /* Guru's design system: two custom DaisyUI themes built entirely from our own tokens — no
-   stock DaisyUI theme (light/dark/emerald/etc.) is used unmodified. See
-   docs/superpowers/specs (Phase 7 slice 1 design notes) for the rationale behind each choice. */
+   stock DaisyUI theme (light/dark/emerald/etc.) is used unmodified. docs/DESIGN.md says what
+   each token is for; change a value there and here together. */
 
 @import "tailwindcss";
 @plugin "daisyui" {
@@ -14,10 +14,11 @@
   default: true;
   color-scheme: light;
 
-  --color-base-100: oklch(98% 0.005 78.3);
-  --color-base-200: oklch(94.8% 0.009 78.3);
-  --color-base-300: oklch(90.9% 0.014 78.3);
-  --color-base-content: oklch(27.3% 0.01 61);
+  /* Paper (cards, sheets), desk (the page behind lessons and chat), and borders. */
+  --color-base-100: oklch(98.6% 0.005 80);
+  --color-base-200: oklch(95.6% 0.011 78.3);
+  --color-base-300: oklch(90.5% 0.016 78.3);
+  --color-base-content: oklch(26% 0.012 61);
 
   /* 48% rather than 52.6% (S53): primary text on its own 10% tint — the active nav link, the
      chosen mode — measured 4.2:1 and needs 4.5:1. */
@@ -40,7 +41,7 @@
   --color-error-content: oklch(98% 0.01 24.5);
 
   --radius-selector: 0.5rem;
-  --radius-field: 0.5rem;
+  --radius-field: 0.625rem;
   --radius-box: 1rem;
   --size-selector: 0.25rem;
   --size-field: 0.25rem;
@@ -54,9 +55,10 @@
   prefersdark: true;
   color-scheme: dark;
 
-  --color-base-100: oklch(23.1% 0.005 174);
-  --color-base-200: oklch(27.2% 0.006 179.2);
-  --color-base-300: oklch(31.5% 0.01 151.5);
+  /* In the dark the desk sits *below* the paper, as it does in the light. */
+  --color-base-100: oklch(25.5% 0.006 174);
+  --color-base-200: oklch(21.5% 0.006 179.2);
+  --color-base-300: oklch(33% 0.01 151.5);
   --color-base-content: oklch(94.8% 0.009 78.3);
 
   --color-primary: oklch(63.9% 0.114 178.2);
@@ -78,7 +80,7 @@
   --color-error-content: oklch(20% 0.02 24.5);
 
   --radius-selector: 0.5rem;
-  --radius-field: 0.5rem;
+  --radius-field: 0.625rem;
   --radius-box: 1rem;
   --size-selector: 0.25rem;
   --size-field: 0.25rem;
@@ -88,14 +90,37 @@
 }
 
 @theme {
-  --font-display: "Fraunces", ui-serif, serif;
-  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Fraunces Variable", "Fraunces", ui-serif, serif;
+  --font-sans: "Atkinson Hyperlegible Next Variable", ui-sans-serif, system-ui, sans-serif;
 
   /* Motion tokens — reference these, not ad hoc transition-all durations. */
   --default-transition-duration: 150ms;
   --default-transition-timing-function: ease-out;
   --ease-panel: ease-in-out;
   --duration-panel: 250ms;
+  --ease-enter: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --duration-enter: 220ms;
+
+  /* The one shadow (docs/DESIGN.md): paper resting on the desk. */
+  --shadow-sheet: 0 1px 2px oklch(30% 0.02 61 / 0.06), 0 4px 16px -4px oklch(30% 0.02 61 / 0.08);
+
+  /* A comfortable reading measure for prose and maths. */
+  --container-reading: 68ch;
+
+  --animate-enter: enter var(--duration-enter) var(--ease-enter) both;
+
+  @keyframes enter {
+    from {
+      opacity: 0;
+      translate: 0 6px;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-enter: 1ms;
+  }
 }
 
 /* Type scale — semantic classes so components reach for a role,
@@ -107,6 +132,7 @@
    because Tailwind's preflight had already flattened the browser default. */
 @utility text-display {
   font-family: var(--font-display);
+  font-variation-settings: "SOFT" 50;
   font-weight: 600;
   font-size: 3.5rem;
   line-height: 3.75rem;
@@ -114,12 +140,14 @@
 }
 @utility text-h1 {
   font-family: var(--font-display);
+  font-variation-settings: "SOFT" 50;
   font-weight: 600;
   font-size: 2.25rem;
   line-height: 2.75rem;
 }
 @utility text-h2 {
   font-family: var(--font-display);
+  font-variation-settings: "SOFT" 50;
   font-weight: 600;
   font-size: 1.5rem;
   line-height: 2rem;
@@ -133,8 +161,8 @@
 @utility text-body {
   font-family: var(--font-sans);
   font-weight: 400;
-  font-size: 1rem;
-  line-height: 1.625rem;
+  font-size: 1.0625rem;
+  line-height: 1.75rem;
 }
 @utility text-caption {
   font-family: var(--font-sans);
@@ -143,8 +171,19 @@
   line-height: 1.25rem;
 }
 
+/* Block labels: "Worked example", "Your turn". */
+@utility text-eyebrow {
+  font-family: var(--font-sans);
+  font-weight: 600;
+  font-size: 0.75rem;
+  line-height: 1rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
 body {
   font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
   background-color: var(--color-base-100);
   color: var(--color-base-content);
 }
