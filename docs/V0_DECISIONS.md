@@ -32,6 +32,7 @@ this development effort.
 | V14 — Evaluation | Start with synthetic/public fixtures and explicitly selected examples from founder use. Keep private evaluation copies traceable. Founder review is the initial human-review route; particular private examples have not yet been selected. | S18, S27, S59, S76–S77 |
 | V15 — Inference | Choose a stable initial provider/model configuration, enforce configurable spending caps, and report costs by feature. Provider/model names and actual monetary limits are not selected by accepting this approach. | S37, S47–S50, Phase 9 |
 | V16 — Operations | Prefer a single-region deployment, same-site app/API, and managed data services where practical. Initial recovery objectives: at most 24 hours of data loss and four hours to restore, subject to a demonstrated drill. These are targets, not achieved guarantees. | S21, S60 |
+| V17 — Format beliefs (2026-12-21) | Question formats carry Beta beliefs, and the planner draws a format from each one's `retained` belief: how often the learner beats the tracer's expectation when answering unaided a day or more after practising in that format. Immediate answers only seed it. This steers which format is offered and nothing else: mastery logic, `achieved_at`, `retention_shown_at` and `KCEvidence` are untouched, and `KCEvidence` stays the one definition of retention. | GURU_SPEC W1 |
 
 An alpha admin is a role of an authenticated account, not a bypass of authentication. Sudo must
 preserve who actually performed a mutation; it must not make an administrator's activity look like

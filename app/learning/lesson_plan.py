@@ -7,6 +7,7 @@ policy pure makes them unit-testable in isolation from the database.
 """
 
 import json
+import random
 import uuid
 from collections import deque
 from collections.abc import Iterable, Mapping, Sequence
@@ -16,6 +17,7 @@ from typing import Any, Literal, NotRequired, TypedDict
 
 from app.learning import prerequisites as prereq_index
 from app.learning.placement_inference import KCCandidate
+from app.learning.posterior import Beta, thompson_choice
 from app.llm import ChatMessage, ChatRole, LLMClient, ModelRole, Usage
 
 OBJECTIVE_ROLE = ModelRole.FAST
@@ -428,6 +430,40 @@ def _preferred_item_type(score_by_format: Any) -> str | None:
     return str(best_key)
 
 
+def _belief(raw: Any) -> Beta | None:
+    """A stored ``{"alpha", "beta"}`` as a ``Beta``, or ``None`` if it is not a valid one."""
+    if not isinstance(raw, dict):
+        return None
+    alpha, beta = raw.get("alpha"), raw.get("beta")
+    if not (isinstance(alpha, int | float) and isinstance(beta, int | float)):
+        return None
+    try:
+        return Beta(float(alpha), float(beta))
+    except ValueError:
+        return None
+
+
+def _sampled_item_type(format_beliefs: Any, rng: random.Random) -> str | None:
+    """A format drawn from the learner's format beliefs (W1), or ``None`` with fewer than two.
+
+    Each format's ``retained`` belief (from delayed, unaided outcomes) is drawn from where it
+    exists, its immediate belief otherwise. A Thompson draw keeps trying formats with thin
+    evidence and settles on one the evidence favours, so no separate exploration rule is needed.
+    """
+    if not isinstance(format_beliefs, dict):
+        return None
+    beliefs: dict[str, Beta] = {}
+    for item_type, entry in format_beliefs.items():
+        if not isinstance(entry, dict):
+            continue
+        belief = _belief(entry.get("retained")) or _belief(entry)
+        if belief is not None:
+            beliefs[str(item_type)] = belief
+    if len(beliefs) < 2:
+        return None
+    return thompson_choice(beliefs, rng)
+
+
 def _hint_density(help_seeking: Any, persistence: Any) -> str | None:
     if not isinstance(help_seeking, int | float):
         return None
@@ -439,12 +475,17 @@ def _hint_density(help_seeking: Any, persistence: Any) -> str | None:
     return "medium"
 
 
-def scaffolding_from_profile(values: Mapping[str, Any]) -> ScaffoldingHints:
+def scaffolding_from_profile(
+    values: Mapping[str, Any], *, rng: random.Random | None = None
+) -> ScaffoldingHints:
     """Map a learner's current profile dimension values to teaching parameters.
 
     ``values`` is ``{dimension_key: value}`` — the unwrapped ``ProfileDimension.value``s from
     ``profile.get_snapshot``, keyed by dimension key. A dimension not present (or shaped
     unexpectedly) simply leaves its corresponding hint at the neutral default.
+
+    With an ``rng`` the preferred format is drawn from ``format_beliefs`` (W1); without one,
+    or with too few beliefs, the ``score_by_format`` rule decides as before.
     """
     target_difficulty = (
         float(values["optimal_challenge"])
@@ -454,7 +495,9 @@ def scaffolding_from_profile(values: Mapping[str, Any]) -> ScaffoldingHints:
 
     hint_density = _hint_density(values.get("help_seeking"), values.get("persistence"))
 
-    preferred_item_type = _preferred_item_type(values.get("score_by_format"))
+    preferred_item_type = (
+        _sampled_item_type(values.get("format_beliefs"), rng) if rng is not None else None
+    ) or _preferred_item_type(values.get("score_by_format"))
 
     pacing = "standard"
     pace = values.get("pace")

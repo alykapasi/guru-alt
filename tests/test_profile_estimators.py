@@ -16,6 +16,7 @@ from app.learning.profile_estimators import (
     _cluster_sessions,
     _estimate_engagement,
     _estimate_error_type,
+    _estimate_format_beliefs,
     _estimate_goal_orientation,
     _estimate_help_seeking,
     _estimate_interests,
@@ -32,8 +33,9 @@ from app.llm import LLMClient
 from app.llm.registry import fake_llm_client
 from app.models.assessment import Item, ItemType
 from app.models.chat import Conversation, Message
+from app.models.knowledge import KC, Subject, Topic
 from app.models.learner import Learner
-from app.models.learning import LearningEvent
+from app.models.learning import LearnerKCState, LearningEvent
 
 
 def _event(minutes_offset: int) -> LearningEvent:
@@ -567,3 +569,152 @@ def test_observations_keeps_distinct_attempts_and_legacy_rows() -> None:
     ]
 
     assert len(_observations(events)) == 4  # 2 attempts + 2 legacy; the seed is excluded
+
+
+# --- format_beliefs (W1) ------------------------------------------------------
+
+
+def _predicted(
+    *, item: Item, score: float, predicted: float | None, minutes_offset: int = 0
+) -> LearningEvent:
+    event = _obs(score=score, item_id=item.id, minutes_offset=minutes_offset)
+    event.payload = {**event.payload, "prior_attempts": 0}
+    if predicted is not None:
+        event.payload["predicted"] = predicted
+    return event
+
+
+async def _two_formats(db_session: AsyncSession) -> tuple[Item, Item]:
+    mcq = Item(item_type=ItemType.MCQ, stem="Q1", answer_key={"choices": ["A"], "correct": 0})
+    short = Item(item_type=ItemType.SHORT, stem="Q2", answer_key={"criteria": ["x"]})
+    db_session.add_all([mcq, short])
+    await db_session.flush()
+    return mcq, short
+
+
+async def test_format_beliefs_judge_by_beating_the_prediction_not_by_raw_score(
+    db_session: AsyncSession,
+) -> None:
+    """Easy multiple choice scores higher; short answers beat what the tracer expected."""
+    mcq, short = await _two_formats(db_session)
+    events = [
+        _predicted(item=mcq, score=1.0, predicted=0.95, minutes_offset=i) for i in range(4)
+    ] + [_predicted(item=short, score=0.6, predicted=0.3, minutes_offset=10 + i) for i in range(4)]
+
+    estimate, usage = await _estimate_format_beliefs(_ctx(db_session, events))
+
+    assert estimate is not None and usage.total_tokens == 0
+    mean = {t: v["alpha"] / (v["alpha"] + v["beta"]) for t, v in estimate.value.items()}
+    assert mean["short"] > mean["mcq"]
+    assert estimate.value["mcq"]["n"] == 4
+    assert 0.0 < estimate.uncertainty < 1.0
+
+
+async def test_format_beliefs_need_two_qualifying_formats(db_session: AsyncSession) -> None:
+    mcq, _short = await _two_formats(db_session)
+    events = [_predicted(item=mcq, score=1.0, predicted=0.5, minutes_offset=i) for i in range(5)]
+
+    estimate, _ = await _estimate_format_beliefs(_ctx(db_session, events))
+
+    assert estimate is None
+
+
+async def test_format_beliefs_skip_events_without_a_prediction(db_session: AsyncSession) -> None:
+    mcq, short = await _two_formats(db_session)
+    events = [
+        _predicted(item=mcq, score=1.0, predicted=None, minutes_offset=i) for i in range(4)
+    ] + [_predicted(item=short, score=0.6, predicted=None, minutes_offset=10 + i) for i in range(4)]
+
+    estimate, _ = await _estimate_format_beliefs(_ctx(db_session, events))
+
+    assert estimate is None
+
+
+async def test_format_beliefs_credit_a_format_by_what_was_remembered_days_later(
+    db_session: AsyncSession,
+) -> None:
+    """Real events, items and components, with eight days between practice and the check.
+
+    Cloze practice on one component is followed eight days later by an unaided short answer
+    that beats its prediction, so cloze earns retained credit. Short was only ever practised
+    where no delayed check followed, so its retained belief stays at its seed.
+    """
+    learner = Learner(handle=f"fb-{uuid.uuid4().hex[:8]}")
+    subject = Subject(slug=f"s-{uuid.uuid4().hex[:8]}", name="S")
+    db_session.add_all([learner, subject])
+    await db_session.flush()
+    topic = Topic(subject_id=subject.id, slug="t", name="T")
+    db_session.add(topic)
+    await db_session.flush()
+    practised, other = (
+        KC(topic_id=topic.id, slug="a", name="A"),
+        KC(topic_id=topic.id, slug="b", name="B"),
+    )
+    cloze = Item(item_type=ItemType.CLOZE, stem="Q1", answer_key={"blanks": ["x"]})
+    short = Item(item_type=ItemType.SHORT, stem="Q2", answer_key={"criteria": ["x"]})
+    db_session.add_all([practised, other, cloze, short])
+    await db_session.flush()
+    state = LearnerKCState(learner_id=learner.id, kc_id=practised.id, ability=0.4, uncertainty=0.5)
+    db_session.add(state)
+
+    start = datetime.now(UTC) - timedelta(days=20)
+
+    def event(kc: KC, item: Item, days: float, *, score: float, predicted: float) -> LearningEvent:
+        at = start + timedelta(days=days)
+        return LearningEvent(
+            learner_id=learner.id,
+            kc_id=kc.id,
+            event_type="observation",
+            attempt_id=uuid.uuid4(),
+            payload={
+                "score": score,
+                "predicted": predicted,
+                "item_id": str(item.id),
+                "hints_used": 0,
+                "prior_attempts": 0,
+                "observed_at": at.isoformat(),
+            },
+            created_at=at.replace(tzinfo=None),
+        )
+
+    events = [event(practised, cloze, i * 0.01, score=0.5, predicted=0.5) for i in range(3)]
+    events += [event(other, short, i * 0.01, score=0.5, predicted=0.5) for i in range(3)]
+    events.append(event(practised, short, 8.0, score=0.9, predicted=0.5))
+    db_session.add_all(events)
+    await db_session.flush()
+
+    estimate, _ = await _estimate_format_beliefs(_ctx(db_session, events, learner_id=learner.id))
+
+    assert estimate is not None
+    cloze_belief, short_belief = estimate.value["cloze"], estimate.value["short"]
+    assert cloze_belief["retained"]["n"] == 1
+    assert short_belief["retained"]["n"] == 0
+    retained_mean = {
+        t: v["retained"]["alpha"] / (v["retained"]["alpha"] + v["retained"]["beta"])
+        for t, v in estimate.value.items()
+    }
+    immediate_mean = {t: v["alpha"] / (v["alpha"] + v["beta"]) for t, v in estimate.value.items()}
+    assert retained_mean["cloze"] > immediate_mean["cloze"]
+    assert retained_mean["short"] == pytest.approx(immediate_mean["short"])
+    # Format beliefs steer format choice only; mastery state is untouched.
+    await db_session.refresh(state)
+    assert (state.ability, state.uncertainty, state.achieved_at, state.retention_shown_at) == (
+        0.4,
+        0.5,
+        None,
+        None,
+    )
+
+
+async def test_format_beliefs_read_whole_number_scores(db_session: AsyncSession) -> None:
+    """A payload is JSON, where 1 and 1.0 are both a full score."""
+    mcq, short = await _two_formats(db_session)
+    events = [
+        _predicted(item=item, score=1, predicted=0, minutes_offset=i)
+        for item in (mcq, short)
+        for i in range(3)
+    ]
+
+    estimate, _ = await _estimate_format_beliefs(_ctx(db_session, events))
+
+    assert estimate is not None

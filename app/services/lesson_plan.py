@@ -25,6 +25,7 @@ from app.core.config import get_settings
 from app.learning import lesson_plan as engine
 from app.learning import mastery, prerequisites
 from app.learning.placement_inference import KCCandidate
+from app.learning.posterior import seeded_rng
 from app.llm import LLMClient
 from app.llm.attribution import metered
 from app.models.knowledge import KC, Subject, Topic
@@ -277,7 +278,10 @@ async def _due_review_kc_ids(
 async def _scaffolding(session: AsyncSession, learner_id: uuid.UUID) -> engine.ScaffoldingHints:
     snapshot = await profile_svc.get_snapshot(session, learner_id)
     values = {d.key: d.value for d in snapshot}
-    return engine.scaffolding_from_profile(values)
+    # Seeded by learner and UTC day (W1): a plan is revised on every graded answer, and a fresh
+    # draw each time would flip the format mid-session. A day stays stable; tomorrow explores.
+    rng = seeded_rng(learner_id, datetime.now(UTC).date().isoformat())
+    return engine.scaffolding_from_profile(values, rng=rng)
 
 
 def _open_detour_keys(steps: Iterable[Any]) -> set[tuple[str, str]]:
