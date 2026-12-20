@@ -90,6 +90,9 @@ def _obs(
             "hints_used": hints_used,
             "item_id": str(item_id) if item_id else None,
             "response": None,
+            # Every graded observation records the tracer's expectation (S56); format_beliefs
+            # judges a format by it.
+            "predicted": 0.5,
         },
         created_at=base + timedelta(minutes=minutes_offset),
     )
