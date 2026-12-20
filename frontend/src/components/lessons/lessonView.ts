@@ -1,5 +1,5 @@
 import { createContext } from "react";
-import type { LessonBlock } from "./lessonBlocks";
+import type { LessonBlock } from "./parseBlocks";
 
 /** What the page around a lesson asks of it: blocks to leave out for now (a learner who chose to
  * try first does not see the worked example until they have answered), and a callback when a

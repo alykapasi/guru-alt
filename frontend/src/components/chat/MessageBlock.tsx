@@ -3,7 +3,7 @@ import { RichText } from "../content/RichText";
 import { CoverageChip, type Coverage } from "./CoverageChip";
 import type { Citation } from "../../api/sse";
 import { LessonBlocks } from "../lessons/LessonBlocks";
-import type { LessonBlock } from "../lessons/lessonBlocks";
+import type { LessonBlock } from "../lessons/parseBlocks";
 
 /** The study-desk transcript (docs/DESIGN.md): what Guru teaches arrives as a sheet of paper on
  * the desk, marked by a small Guru seal on its top edge; what the learner said is a tinted note

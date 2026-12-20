@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import cases from "../../../../tests/fixtures/lesson_blocks.json";
-import { parseBlocks } from "./lessonBlocks";
+import { parseBlocks } from "./parseBlocks";
 
 /** The same cases the server's parser is tested against (tests/test_lesson_blocks.py). */
 describe("the lesson convention, read while a reply streams", () => {

@@ -6,7 +6,7 @@ import type { components } from "../../api/schema";
 import type { CheckResult, Citation } from "../../api/sse";
 import type { PendingTurn } from "../../hooks/useChatConversation";
 import { visitToken } from "../../api/impersonation";
-import { parseLiveBlocks, type LessonBlock } from "../lessons/lessonBlocks";
+import { parseLiveBlocks, type LessonBlock } from "../lessons/parseBlocks";
 
 type Message = components["schemas"]["MessageRead"];
 
@@ -21,6 +21,7 @@ export function MessageList({
   isLoadingEarlier = false,
   onLoadEarlier,
   lessonShown,
+  pendingIsLesson = false,
   hideUserContent,
   after,
 }: {
@@ -35,6 +36,9 @@ export function MessageList({
   onLoadEarlier?: () => void;
   /** Focus mode: how many of the lesson's blocks are revealed. Unset shows them all. */
   lessonShown?: number;
+  /** The reply now streaming opens a practice round, so it is read as a lesson's blocks. Any
+   * other reply is prose, whatever headings it happens to use. */
+  pendingIsLesson?: boolean;
   /** A message the page sent on the learner's behalf (a session's opener), not shown back. */
   hideUserContent?: string;
   /** Shown at the end of the log, and scrolled to when it appears (the first lesson's
@@ -121,7 +125,7 @@ export function MessageList({
             streaming
             adminAttributed={Boolean(visitToken())}
             // Read as it arrives, so a lesson's blocks appear while they are being written.
-            blocks={parseLiveBlocks(pending.assistantText)}
+            blocks={pendingIsLesson ? parseLiveBlocks(pending.assistantText) : null}
             shownBlocks={lessonShown}
           />
         </>

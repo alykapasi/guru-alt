@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AlertCircle, Check, Loader } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -42,6 +42,16 @@ export function Welcome() {
   // What is already built, so Try again resumes rather than creating the subject twice.
   const made = useRef<{ subjectId?: string; name?: string; planned?: boolean }>({});
 
+  // Setup outlives the page when the learner leaves. What it built is kept, and Today offers it,
+  // but they are not pulled back into a lesson they walked away from.
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
+
   const build = useCallback(
     async (agreed: string) => {
       setFailed(null);
@@ -69,13 +79,14 @@ export function Welcome() {
           made.current.planned = true;
           void queryClient.invalidateQueries({ queryKey: ["lesson-plan", subjectId] });
         }
+        if (!here.current) return;
         setStage("lesson");
         const conversation = await createConversation.mutateAsync({
           subject_id: subjectId,
           kind: "session",
           title: `First lesson: ${made.current.name}`,
         });
-        navigate(`/app/lessons/session/${conversation.id}?first=1`);
+        if (here.current) navigate(`/app/lessons/session/${conversation.id}?first=1`);
       } catch (err) {
         const status = (err as { status?: number }).status;
         setFailed(

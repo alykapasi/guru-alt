@@ -2,7 +2,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { Play, Plus } from "lucide-react";
 import {
   useKC,
-  useLessonPlan,
+  useLessonPlans,
   useReviewsDue,
   useSubjectMastery,
   useSubjects,
@@ -91,9 +91,14 @@ function SubjectPage({ subject }: { subject: Subject }) {
 }
 
 /** The one thing to do next, set large under the highlighter (docs/DESIGN.md). The first
- * subject with a step in play is the one offered; the rest are a click away below. */
-function NextUp({ subject }: { subject: Subject }) {
-  const { data: plan, isLoading } = useLessonPlan(subject.id);
+ * subject with a step in play is the one offered, or the first subject when none has one; the
+ * rest are a click away below. */
+function NextUp({ subjects }: { subjects: Subject[] }) {
+  const plans = useLessonPlans(subjects.map((s) => s.id));
+  const isLoading = plans.some((p) => p.isLoading);
+  const at = plans.findIndex((p) => p.data?.steps.some((s) => s.status === "active"));
+  const subject = subjects[Math.max(at, 0)];
+  const plan = plans[Math.max(at, 0)].data;
   const step = plan?.steps.find((s) => s.status === "active");
   const { data: kc } = useKC(step?.kc_id);
   const practice = useStartPractice(subject.id, kc?.name);
@@ -222,7 +227,7 @@ function Today({ subjects }: { subjects: Subject[] }) {
         aria-label="Next up"
         className="bg-base-100 border-base-300 rounded-box border p-6 sm:p-10"
       >
-        <NextUp subject={subjects[0]} />
+        <NextUp subjects={subjects} />
       </section>
       <div className="grid gap-10 md:grid-cols-2">
         <ReviewDeck />

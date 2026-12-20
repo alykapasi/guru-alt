@@ -10,7 +10,7 @@ A reply that ignores the convention parses to no blocks at all (``[]``), and the
 it as the prose it is. Partial structure is kept: text before the first heading joins the
 first block, and an unrecognised heading stays inside the block it appears in.
 
-``frontend/src/components/lessons/lessonBlocks.ts`` parses the same convention while a reply
+``frontend/src/components/lessons/parseBlocks.ts`` parses the same convention while a reply
 is still streaming, so blocks appear as they are written; ``tests/fixtures/lesson_blocks.json``
 holds the cases both parsers are tested against, which is what keeps the two in step.
 """

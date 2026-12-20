@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { LessonBlocks } from "./LessonBlocks";
-import type { LessonBlock } from "./lessonBlocks";
+import type { LessonBlock } from "./parseBlocks";
 
 const LESSON: LessonBlock[] = [
   { kind: "idea", title: "Slope", body: "Slope is rise over run.", steps: [] },

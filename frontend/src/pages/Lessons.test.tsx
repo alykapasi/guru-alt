@@ -28,7 +28,8 @@ function renderPage(subjects: unknown[], plan: unknown = [], search = "") {
     "fetch",
     vi.fn((input: RequestInfo | URL) => {
       const url = input instanceof Request ? input.url : String(input);
-      if (url.includes("/lesson-plan")) return Promise.resolve(json(plan));
+      if (url.includes("/lesson-plan"))
+        return Promise.resolve(json(typeof plan === "function" ? plan(url) : plan));
       if (url.includes("/mastery"))
         return Promise.resolve(json({ assessed_kcs: 0, total_kcs: 1, topics: [] }));
       if (url.includes("/kcs/"))
@@ -141,5 +142,18 @@ describe("today", () => {
     expect(next).toHaveClass("hl");
     expect(screen.getByRole("button", { name: /Start lesson/ })).toBeEnabled();
     expect(screen.getByText("Next up in Financial Machine Learning")).toBeInTheDocument();
+  });
+
+  it("offers the subject with a step in play, not merely the first one listed", async () => {
+    const started = { ...SUBJECT, id: "s-2", name: "Statistics", owner_learner_id: "me" };
+    const steps = [{ order: 1, kc_id: "k-1", status: "active", step_type: "kc" }];
+    renderPage([SUBJECT, started], (url: string) => ({
+      goal: null,
+      goal_status: null,
+      deferred_kc_count: 0,
+      steps: url.includes("s-2") ? steps : [],
+    }));
+    expect(await screen.findByText("Next up in Statistics")).toBeInTheDocument();
+    expect(screen.queryByText(/Nothing new is due/)).toBeNull();
   });
 });

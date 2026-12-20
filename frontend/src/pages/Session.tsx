@@ -13,7 +13,7 @@ import type { CheckResult, Citation } from "../api/sse";
 import { TurnError } from "../components/chat/TurnError";
 import { QuestionCard } from "../components/lessons/QuestionCard";
 import { FocusBar } from "../components/lessons/FocusBar";
-import { BLOCK_LABEL, parseLiveBlocks, type LessonBlock } from "../components/lessons/lessonBlocks";
+import { BLOCK_LABEL, parseLiveBlocks, type LessonBlock } from "../components/lessons/parseBlocks";
 import { LessonViewContext, type LessonView } from "../components/lessons/lessonView";
 import { NoticedNote } from "../components/lessons/NoticedNote";
 import { PITCH_CHOICES, useFirstLesson } from "../components/lessons/firstLesson";
@@ -148,10 +148,13 @@ export function Session() {
   // The round's lesson: stored once its turn ends, read from the stream until then. One per
   // session — the round opens with it, and every later turn is feedback.
   const lessonAt = messages.findIndex((m) => m.role === "assistant" && m.blocks?.length);
+  // The server stores blocks only for the turn that opens the round, so only that one is read
+  // as a lesson while it streams: the first thing the tutor says here.
+  const opening = !!pending && !messages.some((m) => m.role === "assistant");
   const blocks: LessonBlock[] =
     lessonAt >= 0
       ? ((messages[lessonAt].blocks ?? []) as LessonBlock[])
-      : pending
+      : opening
         ? parseLiveBlocks(pending.assistantText)
         : [];
   // Anything said after the lesson means the learner has moved on to answering it.
@@ -243,6 +246,7 @@ export function Session() {
                 pending={pending}
                 hideUserContent={SESSION_OPENER}
                 lessonShown={gated ? shown : undefined}
+                pendingIsLesson={opening}
                 goal={null}
                 awaitingGoalAccept={false}
                 onAcceptGoal={() => {}}

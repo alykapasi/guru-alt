@@ -83,3 +83,22 @@ it("is a log that does not read tokens aloud", () => {
   renderList();
   expect(screen.getByRole("log", { name: "Conversation" })).toHaveAttribute("aria-live", "off");
 });
+
+describe("a reply still arriving", () => {
+  const pending = {
+    userContent: "How do I convert these?",
+    assistantText: "**Example:**\n3 m is 300 cm.\n\n**Check your units.**\nBoth are metres.",
+    toolCalls: [],
+  };
+
+  it("is prose, even when it uses a lesson's headings", () => {
+    renderList({ pending });
+    expect(screen.queryByRole("region", { name: "Example" })).toBeNull();
+    expect(screen.getByRole("log")).toHaveTextContent("Check your units.");
+  });
+
+  it("is read as a lesson when the page says it is one", () => {
+    renderList({ pending, pendingIsLesson: true });
+    expect(screen.getByRole("region", { name: "Example" })).toBeInTheDocument();
+  });
+});

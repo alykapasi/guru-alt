@@ -178,3 +178,28 @@ describe("the first lesson", () => {
     expect(screen.getByText(/Nothing saved/)).toBeInTheDocument();
   });
 });
+
+describe("a reply still arriving in a session", () => {
+  const streaming = (messages: unknown[], assistantText: string) => {
+    session(messages);
+    chat.state.pending = { userContent: "3", assistantText, toolCalls: [] };
+  };
+  const TEXT = "### Idea: Slope\nRise over run.\n\n### Example: Two points\n1. Rise is 4.";
+
+  it("is shown as a lesson while it opens the round", () => {
+    streaming([], TEXT);
+    renderFirstLesson();
+    expect(screen.getByRole("region", { name: "Idea" })).toBeInTheDocument();
+  });
+
+  it("is prose once the tutor has spoken, though the opening had no blocks", () => {
+    streaming(
+      [{ id: "m-open", role: "assistant", content: "Find the slope.", citations: [] }],
+      TEXT,
+    );
+    renderFirstLesson();
+    expect(screen.queryByRole("region", { name: "Idea" })).toBeNull();
+    expect(screen.getByRole("log")).toHaveTextContent("Rise over run.");
+    expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
+  });
+});

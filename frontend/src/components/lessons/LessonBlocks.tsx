@@ -2,8 +2,8 @@ import { useContext, useState } from "react";
 import { Eye } from "lucide-react";
 import { RichText } from "../content/RichText";
 import type { Citation } from "../../api/sse";
-import { BLOCK_LABEL } from "./lessonBlocks";
-import type { LessonBlock } from "./lessonBlocks";
+import { BLOCK_LABEL } from "./parseBlocks";
+import type { LessonBlock } from "./parseBlocks";
 import { LessonViewContext } from "./lessonView";
 
 type Cite = { citations?: Citation[]; onCitationClick?: (c: Citation) => void };
