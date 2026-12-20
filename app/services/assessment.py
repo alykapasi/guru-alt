@@ -374,7 +374,7 @@ async def answer_item(
 
     Evidence is discounted when the attempt was assisted — hints reported by the caller, plus
     earlier attempts at this same item in this sitting, counted here rather than trusted from
-    the request. See :mod:`app.learning.assistance`.
+    the request. See :mod:`app.learning.evidence`.
 
     ``taught_first`` marks an answer given straight after a worked example of the problem
     (guided practice, S11). A keyword here rather than a field on ``AnswerSubmit``: it is a
@@ -421,6 +421,8 @@ async def answer_item(
         ),
         difficulty=item.difficulty,
         item_id=item.id,
+        item_type=item.item_type,
+        setting=item.setting,
         response=submission.response,
         latency_ms=submission.latency_ms,
         hints_used=submission.hints_used,

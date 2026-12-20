@@ -298,11 +298,22 @@ later) and may be ensembled.
 **Assistance discount.** Mastery is a claim about unaided ability, so an assisted attempt is a
 noisier measurement of it, not a smaller success. Hints reported by the caller plus prior attempts
 at the same item *in the same sitting* scale the observation's weight by `1 / (1 + scaffolds)`
-(`app/learning/assistance.py`), which in a Glicko update reduces both the ability move and the
+(`app/learning/evidence.py`), which in a Glicko update reduces both the ability move and the
 uncertainty shrinkage — symmetrically, in either direction. Guided practice hints and re-asks the
 same problem, so without this three scaffolded rounds read as three independent demonstrations.
 Repeat exposure is windowed: meeting the same item weeks later is the retention practice FSRS
 schedules and counts fully.
+
+**Evidence weights (W2).** Assistance is one of six factors `evidence.weigh` multiplies: production
+vs recognition (with a guess floor on the score), assistance, delay since the last exposure,
+transfer to a new setting, grader reliability per item type, and independence (a flat repeat
+discount, plus `cap_factor`, a cap on one component's total weight per sitting). Each caller
+names its `Rules`: `TRACER` for mastery and three for the question-format beliefs. Today only
+assistance is active in the tracer, which keeps its output identical to before W2
+(`tests/test_evidence_golden.py`); the others are uncalibrated and wait for real learner data.
+Every evidence event records its tier — `measured`, `inferred` or `self_reported` — and an
+observation records the factors behind its `credit` (event schema 6). Only `measured` evidence
+may ever satisfy a mastery bar.
 
 ### 7.3 Continuous estimator (Elo/Glicko-style) — baseline
 

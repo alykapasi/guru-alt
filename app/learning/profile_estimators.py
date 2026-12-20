@@ -23,11 +23,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.config import get_settings
+from app.learning import evidence
 from app.learning.format_retention import (
     Attempt,
     delayed_updates,
     format_outcome,
-    format_weight,
     retained_beliefs,
 )
 from app.learning.posterior import Beta
@@ -731,9 +731,11 @@ async def _estimate_format_beliefs(
         outcome = format_outcome(
             float(e.payload.get("score") or 0.0), float(e.payload["predicted"])
         )
-        weight = format_weight(
-            e.payload.get("hints_used") or 0, e.payload.get("prior_attempts") or 0
-        )
+        weight = evidence.weigh(
+            evidence.FORMAT_ANSWER,
+            hints_used=e.payload.get("hints_used") or 0,
+            prior_attempts=e.payload.get("prior_attempts") or 0,
+        ).value
         beliefs[item_type] = (
             beliefs.get(item_type, prior)
             .forget(FORMAT_EVIDENCE_KEEP, prior)

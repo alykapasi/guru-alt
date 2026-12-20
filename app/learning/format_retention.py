@@ -16,18 +16,8 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
+from app.learning import evidence
 from app.learning.posterior import Beta
-
-FORMAT_REPEAT_WEIGHT = 0.5
-"""How much an attempt counts when the learner had already tried the item. Uncalibrated."""
-
-RECOGNITION_CHECK_WEIGHT = 0.5
-"""How much a delayed attempt counts when the learner only had to recognise the answer.
-Uncalibrated."""
-
-RECOGNITION_TYPES: frozenset[str] = frozenset({"mcq"})
-"""Item types that ask the learner to choose an answer rather than produce one. Only
-multiple choice offers choices; cloze and fill-in-the-blank ask for the word itself."""
 
 RETAINED_PRIOR_STRENGTH = 3.0
 """How firmly a format's ``retained`` belief starts at its immediate belief's mean. Low, so
@@ -42,18 +32,6 @@ def format_outcome(score: float, predicted: float) -> float:
     difficulty and, being taken from the decayed state, for the time since the last attempt.
     """
     return min(1.0, max(0.0, 0.5 + (float(score) - float(predicted))))
-
-
-def format_weight(hints_used: int, prior_attempts: int, *, taught_first: bool = False) -> float:
-    """How much an attempt counts: less with each hint (a worked example first counts as one),
-    and half again when it was not the first try at the item."""
-    weight = 1.0 / (1.0 + max(0, hints_used) + (1 if taught_first else 0))
-    return weight * FORMAT_REPEAT_WEIGHT if prior_attempts > 0 else weight
-
-
-def gap_weight(gap_days: float, probe_days: float) -> float:
-    """How much a gap tells us: about 0.14 at a day, full from ``probe_days`` on."""
-    return min(gap_days, probe_days) / probe_days
 
 
 @dataclass(frozen=True)
@@ -77,7 +55,12 @@ class Attempt:
 
     @property
     def practice_weight(self) -> float:
-        return format_weight(self.hints_used, self.prior_attempts, taught_first=self.taught_first)
+        return evidence.weigh(
+            evidence.FORMAT_PRACTICE,
+            hints_used=self.hints_used,
+            prior_attempts=self.prior_attempts,
+            taught_first=self.taught_first,
+        ).value
 
 
 @dataclass(frozen=True)
@@ -99,14 +82,14 @@ def delayed_updates(
     *,
     min_days: float,
     probe_days: float,
-    recognition: frozenset[str] = RECOGNITION_TYPES,
 ) -> list[FormatUpdate]:
     """The format updates the delayed outcomes in ``attempts`` produce, oldest first.
 
     Per component, in time order. Each delayed outcome credits the practice window (every
     attempt since the previous delayed outcome, that outcome included), split by each
     attempt's ``practice_weight`` and summed per format, so a format's share is ``S_f`` and the
-    shares total 1. The update's weight is ``S_f · gap_weight · check_weight / n_kc``:
+    shares total 1. The update's weight is ``S_f · check / n_kc``, where ``check`` is the
+    delayed attempt's own weight under ``evidence.FORMAT_CHECK`` (delay and recognition):
     ``n_kc`` is how many rows the delayed answer wrote, so an answer tagged with three
     components counts once, not three times. The window then restarts, so no attempt is
     credited twice.
@@ -128,9 +111,14 @@ def delayed_updates(
                     shares: dict[str, float] = defaultdict(float)
                     for p in window:
                         shares[p.item_type] += p.practice_weight / total
-                    check = RECOGNITION_CHECK_WEIGHT if a.item_type in recognition else 1.0
+                    check = evidence.weigh(
+                        evidence.FORMAT_CHECK,
+                        item_type=a.item_type,
+                        gap_days=gap,
+                        probe_days=probe_days,
+                    ).value
                     n_kc = fan_out[a.attempt_id] if a.attempt_id is not None else 1
-                    scale = gap_weight(gap, probe_days) * check / n_kc
+                    scale = check / n_kc
                     outcome = format_outcome(a.score, a.predicted)
                     updates.extend(
                         FormatUpdate(t, outcome, share * scale, a.observed_at)
