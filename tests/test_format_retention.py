@@ -8,14 +8,12 @@ import pytest
 from app.learning.format_retention import (
     Attempt,
     delayed_updates,
-    gap_weight,
     retained_beliefs,
 )
 from app.learning.posterior import Beta
 
 T0 = datetime(2026, 12, 1, tzinfo=UTC)
 KC = uuid.uuid4()
-RECOGNITION = frozenset({"mcq"})
 
 
 def _at(
@@ -44,7 +42,7 @@ def _at(
 
 
 def _updates(attempts: list[Attempt]):
-    return delayed_updates(attempts, min_days=1.0, probe_days=7.0, recognition=RECOGNITION)
+    return delayed_updates(attempts, min_days=1.0, probe_days=7.0)
 
 
 def test_a_gap_shorter_than_min_days_is_not_a_delayed_outcome() -> None:
@@ -79,12 +77,6 @@ def test_shares_sum_to_one_and_a_hinted_attempt_gets_less() -> None:
     assert sum(weights.values()) == pytest.approx(1.0)
     assert weights["cloze"] == pytest.approx(2 / 3)
     assert weights["long"] < weights["cloze"]
-
-
-def test_gap_weight_grows_to_the_probe_and_stops() -> None:
-    assert gap_weight(1.0, 7.0) == pytest.approx(1 / 7, abs=0.01)
-    assert gap_weight(7.0, 7.0) == pytest.approx(1.0)
-    assert gap_weight(30.0, 7.0) == pytest.approx(1.0)
 
 
 def test_an_attempt_tagged_with_several_components_counts_once() -> None:

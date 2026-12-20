@@ -596,7 +596,7 @@ async def test_help_before_the_attempt_reaches_the_tracer_as_assistance(
     db_session: AsyncSession,
 ) -> None:
     """The scaffold count is not bookkeeping: it discounts the observation exactly as a
-    guided-practice hint does (app.learning.assistance)."""
+    guided-practice hint does (app.learning.evidence)."""
     learner, conversation, _item = await _open_check(db_session)
     conversation.active_item_scaffolds = 3
     await db_session.commit()

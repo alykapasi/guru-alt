@@ -37,8 +37,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
-from app.learning import scheduler, transfer
-from app.learning.assistance import evidence_credit
+from app.learning import evidence, scheduler, transfer
 from app.learning.diagnosis import ACTIONABLE, FailureKind
 from app.learning.tracer import (
     DEFAULT_ABILITY,
@@ -54,7 +53,7 @@ from app.models.learning import LearnerKCState, LearningEvent
 
 _SECONDS_PER_DAY = 86_400.0
 
-EVENT_SCHEMA_VERSION = 5
+EVENT_SCHEMA_VERSION = 6
 """Payload shape of an ``observation`` or ``self_report`` event.
 
 1 — score/difficulty/weight/credit and the grader's verdict.
@@ -70,6 +69,9 @@ EVENT_SCHEMA_VERSION = 5
     demonstrated, which is what they were recorded as.
 5 — adds ``grading``: which grader, and hashes of the item, rubric and prompt snapshots it used
     (S56, ``grading_snapshots``). Absent on earlier rows, which cannot be re-graded.
+6 — adds ``evidence`` (W2): the evidence tier on every evidence event, and on an observation
+    the factors its ``credit`` is the product of and the ``outcome`` the update used. Earlier
+    rows have no tier of their own; ``evidence.tier_of`` reads one from the event type.
 """
 
 SELF_REPORT_EVENT = "self_report"
@@ -112,7 +114,7 @@ class Observation(BaseModel):
     verdict into the log so a recorded attempt can be replayed without re-grading it.
 
     ``hints_used`` and ``prior_attempts`` say how *assisted* the attempt was; together they
-    scale the evidence down (see :mod:`app.learning.assistance`). ``prior_attempts`` counts
+    scale the evidence down (see :mod:`app.learning.evidence`). ``prior_attempts`` counts
     earlier looks at this same question in this sitting, not lifetime practice — a review
     weeks later is an independent demonstration and counts fully.
 
@@ -154,6 +156,12 @@ class Observation(BaseModel):
     count as evidence exactly as before — but an answer given straight after being shown how
     is not the unaided demonstration that proves a prerequisite was never the gap. Only
     ``passed_since`` reads it; it is recorded in the payload only when true."""
+
+    item_type: str | None = None
+    """The item's ``item_type``, for the factors that depend on the format (W2)."""
+
+    setting: str | None = None
+    """The item's named setting (S14), for the transfer factor. None is abstract."""
 
     grading: dict | None = None
     """What graded this attempt (S56): grader, model, and hashes of the frozen item, rubric and
@@ -470,12 +478,13 @@ async def record_observation(
     *,
     now: datetime | None = None,
     estimator: MasteryEstimator = DEFAULT_ESTIMATOR,
+    rules: evidence.Rules = evidence.TRACER,
 ) -> list[LearnerKCState]:
     """Fold one graded interaction into every tagged KC and append per-KC events.
 
     Each KC's prior is first decayed to ``now`` (uncertainty grows with the gap since it
     was last seen), then updated with its apportioned share of the item's evidence — scaled
-    down if the attempt was assisted (:mod:`app.learning.assistance`). One immutable
+    by how much the attempt counts under ``rules`` (:mod:`app.learning.evidence`). One immutable
     ``learning_event`` is written per KC — the replayable, KC-tagged substrate the learner
     profile (§7.8) and DKT (§7.5) consume later.
     """
@@ -529,9 +538,6 @@ async def record_observation(
         return states
     now = now or datetime.now(UTC)
     total_w = sum(obs.kc_weights.values())
-    # Hints and re-asks make this a weaker measurement of unaided ability, so it moves the
-    # estimate less *and* shrinks its uncertainty less — the estimator's `weight` does both.
-    credit = evidence_credit(hints_used=obs.hints_used, prior_attempts=obs.prior_attempts)
     # One id shared by this answer's whole per-KC fan-out, so consumers can tell "one learner
     # action tagged to three components" from "three separate attempts" (see LearningEvent).
     # A caller-supplied id doubles as an idempotency key, enforced by a unique index.
@@ -582,6 +588,7 @@ async def record_observation(
                         "observed_at": now.isoformat(),
                         "due_at": state.due_at.isoformat() if state.due_at else None,
                         "grading": obs.grading,
+                        "evidence": {"tier": evidence.Tier.SELF_REPORTED},
                         **_taught_first_payload(obs),
                     },
                 )
@@ -594,8 +601,34 @@ async def record_observation(
         # later, so calibration measures what the learner was actually predicted to do
         # instead of what today's estimator would have predicted (S56).
         predicted = estimator.expected(decayed, difficulty=obs.difficulty)
+        # How much this answer counts. Hints and re-asks make it a weaker measurement of
+        # unaided ability, so it moves the estimate less *and* shrinks its uncertainty less —
+        # the estimator's `weight` does both. `credit` is everything but the KC's share.
+        counted = evidence.weigh(
+            rules,
+            hints_used=obs.hints_used,
+            prior_attempts=obs.prior_attempts,
+            taught_first=obs.taught_first,
+            item_type=obs.item_type,
+            gap_days=elapsed_days if state.last_seen_at is not None else None,
+            probe_days=get_settings().retention_probe_days,
+            new_setting=(
+                await _is_new_setting(session, obs.learner_id, kc_id, obs.setting, now=now)
+                if rules.new_setting_weight != 1.0
+                else None
+            ),
+        )
+        capped = evidence.cap_factor(
+            rules,
+            weight * counted.value,
+            await _sitting_weight(session, obs.learner_id, kc_id, now=now)
+            if rules.session_cap is not None
+            else 0.0,
+        )
+        credit = counted.value * capped
+        kc_outcome = evidence.outcome(rules, kc_score, obs.item_type)
         post = estimator.update(
-            decayed, score=kc_score, difficulty=obs.difficulty, weight=weight * credit
+            decayed, score=kc_outcome, difficulty=obs.difficulty, weight=weight * credit
         )
         state.ability = post.ability
         state.uncertainty = post.uncertainty
@@ -648,6 +681,12 @@ async def record_observation(
                     "posterior_ability": post.ability,
                     "posterior_uncertainty": post.uncertainty,
                     "grading": obs.grading,
+                    # Why `credit` is what it is (W2), and the score the update used.
+                    "evidence": {
+                        "tier": evidence.Tier.MEASURED,
+                        "factors": {**counted.factors, "session_cap": capped},
+                        "outcome": kc_outcome,
+                    },
                     **_taught_first_payload(obs),
                 },
             )
@@ -683,6 +722,66 @@ async def _confirm_transfers(
     for state in states:
         if state.kc_id in confirmed:
             state.transfer_confirmed_at = now
+
+
+async def _sitting_weight(
+    session: AsyncSession, learner_id: uuid.UUID, kc_id: uuid.UUID, *, now: datetime
+) -> float:
+    """The evidence weight this component has already taken in the current sitting (W2).
+
+    A sitting is the profile's gap (``profile_session_gap_minutes``) back from ``now``, as
+    ``recent_attempts_at_item`` reads it. Read after the component's state row is locked, so
+    two answers in flight together cannot both see room under the cap.
+    """
+    end = now.astimezone(UTC).replace(tzinfo=None)
+    start = end - timedelta(minutes=get_settings().profile_session_gap_minutes)
+    when = _observed_when()
+    used = await session.scalar(
+        select(
+            func.sum(
+                LearningEvent.payload["weight"].astext.cast(Float)
+                * func.coalesce(LearningEvent.payload["credit"].astext.cast(Float), 1.0)
+            )
+        ).where(
+            LearningEvent.learner_id == learner_id,
+            LearningEvent.kc_id == kc_id,
+            _demonstrated_clause(),
+            when > start,
+            when <= end,
+        )
+    )
+    return float(used or 0.0)
+
+
+async def _is_new_setting(
+    session: AsyncSession,
+    learner_id: uuid.UUID,
+    kc_id: uuid.UUID,
+    setting: str | None,
+    *,
+    now: datetime,
+) -> bool:
+    """Whether this component was attempted before, never in ``setting`` (W2 transfer factor).
+
+    A first attempt is never new: there is nothing it was applied beyond. The same reading of
+    a setting as ``_settings_evidence``: none, or a deleted item, is abstract.
+    """
+    mine = transfer.setting_of(setting)
+    seen = func.coalesce(Item.setting, transfer.ABSTRACT)
+    row = (
+        await session.execute(
+            select(func.count(), func.count().filter(seen == mine))
+            .select_from(LearningEvent)
+            .outerjoin(Item, cast(Item.id, String) == LearningEvent.payload["item_id"].astext)
+            .where(
+                LearningEvent.learner_id == learner_id,
+                LearningEvent.kc_id == kc_id,
+                LearningEvent.event_type.in_(ATTEMPT_EVENTS),
+                _observed_when() <= now.astimezone(UTC).replace(tzinfo=None),
+            )
+        )
+    ).one()
+    return row[0] > 0 and row[1] == 0
 
 
 def _taught_first_payload(obs: Observation) -> dict[str, bool]:
@@ -779,6 +878,7 @@ async def seed_prior(
                 # A replay starts from this, not from the population prior — which is what
                 # made replayed sequences for placed learners diverge from the first step.
                 "schema_version": EVENT_SCHEMA_VERSION,
+                "evidence": {"tier": evidence.Tier.SELF_REPORTED},
             },
         )
     )
@@ -850,6 +950,7 @@ async def seed_transfer(
                 "ability": seeded.ability,
                 "uncertainty": seeded.uncertainty,
                 "schema_version": EVENT_SCHEMA_VERSION,
+                "evidence": {"tier": evidence.Tier.INFERRED},
             },
         )
     )

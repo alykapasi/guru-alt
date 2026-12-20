@@ -133,7 +133,7 @@ class Conversation(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     # Tutor replies given while ``active_item_id`` was still unanswered (S15). A learner who
     # asks "what does that even mean?" and attempts only after the explanation has not made an
     # independent demonstration, and this is how much help the eventual attempt carries into
-    # ``assistance.evidence_credit`` — the same discount a guided-practice hint gets. Counted
+    # ``evidence.weigh`` — the same discount a guided-practice hint gets. Counted
     # here rather than derived from message timestamps because ``created_at`` is transaction
     # time: the reply that poses a check and the row that records the check are written in
     # different transactions, and ordering the two by clock is exactly the kind of inference

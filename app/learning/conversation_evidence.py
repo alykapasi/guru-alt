@@ -22,7 +22,7 @@ So evidence needs a *deliberate* mechanism, and it has three parts:
 * An attempt made after the tutor has explained more is **not independent**, and says so. Every
   reply given while the question still stands is counted as a scaffold on the conversation
   (``Conversation.active_item_scaffolds``) and discounted exactly as a guided-practice hint is
-  (:mod:`app.learning.assistance`).
+  (:mod:`app.learning.evidence`).
 
 The gate's default is the load-bearing choice. Every unparseable reply, every empty message and
 every model failure resolves to :attr:`TurnIntent.DEFERRAL` — keep the check, record nothing.

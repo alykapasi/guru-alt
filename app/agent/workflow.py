@@ -138,7 +138,7 @@ def build_workflow_graph(
             item,
             # Every round past the first followed a hint on this same problem (see `respond`),
             # so the round count *is* the help given. Reporting it stops three scaffolded
-            # rounds from reading as three independent demonstrations (app.learning.assistance).
+            # rounds from reading as three independent demonstrations (app.learning.evidence).
             AnswerSubmit(
                 response=response,
                 # A paused side discussion (S52) is the same kind of help as another round on

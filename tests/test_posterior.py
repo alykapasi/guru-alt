@@ -7,7 +7,7 @@ import random
 
 import pytest
 
-from app.learning.format_retention import format_outcome, format_weight
+from app.learning.format_retention import format_outcome
 from app.learning.posterior import Beta, seeded_rng, thompson_choice
 
 
@@ -106,12 +106,3 @@ def test_doing_as_predicted_is_an_even_outcome() -> None:
     assert format_outcome(0.6, 0.6) == pytest.approx(0.5)
     assert format_outcome(0.9, 0.4) == pytest.approx(1.0)
     assert format_outcome(0.0, 0.9) == pytest.approx(0.0)
-
-
-def test_hints_and_repeats_lower_an_attempts_weight() -> None:
-    clean = format_weight(0, 0)
-    assert clean == pytest.approx(1.0)
-    assert format_weight(1, 0) == pytest.approx(0.5)
-    assert format_weight(0, 1) == pytest.approx(0.5)
-    assert format_weight(1, 1) == pytest.approx(0.25)
-    assert format_weight(0, 0, taught_first=True) == format_weight(1, 0)
