@@ -75,14 +75,20 @@ class NoteRevision(UUIDPrimaryKeyMixin, Base):
 
 
 class NoteRender(UUIDPrimaryKeyMixin, TimestampMixin, Base):
-    """Cached projection of one revision into one format. Only current-revision renders kept."""
+    """Cached projection of one revision into one format. Only current-revision renders kept.
+
+    ``selection`` is which of the revision's atoms it was written from (W10): ``full``, or a
+    fingerprint of the ones the focus view kept, so a view whose ideas moved is written again
+    and one whose ideas did not is not.
+    """
 
     __tablename__ = "note_renders"
-    __table_args__ = (UniqueConstraint("note_id", "revision_ordinal", "format"),)
+    __table_args__ = (UniqueConstraint("note_id", "revision_ordinal", "format", "selection"),)
 
     note_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("notes.id", ondelete="CASCADE"), index=True
     )
     revision_ordinal: Mapped[int] = mapped_column()
     format: Mapped[str] = mapped_column()
+    selection: Mapped[str] = mapped_column(default="full", server_default="full")
     content_md: Mapped[str] = mapped_column(Text)

@@ -13,7 +13,8 @@ all of that — the learner's own edit is the authority over their own content.
 
 import json
 import uuid
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 
 import structlog
 
@@ -31,12 +32,18 @@ NOTES_ROLE = ModelRole.SMART
 FORMATS = ("outline", "narrative", "mnemonic", "worked_examples")
 FALLBACK_FORMAT = "outline"
 ATOM_KINDS = ("concept", "example", "callout", "learner")
+"""The kinds a model may write."""
+EVIDENCE_KINDS = ("explanation", "mistake")
+"""Written by code from the learner's stored answers (``note_evidence``, W10). A model is never
+shown one and a reply that contains one is refused."""
 
 _KIND_HEADINGS = {
     "concept": "## Concepts",
     "example": "## Worked examples",
     "callout": "## Watch out",
     "learner": "## Your notes",
+    "explanation": "## In your own words",
+    "mistake": "## Where it went wrong",
 }
 
 DISTILL_SYSTEM_PROMPT = (
@@ -47,8 +54,11 @@ DISTILL_SYSTEM_PROMPT = (
     "learner wrote themselves — carry every one of these forward, keeping its id and its "
     "text exactly; you may move one, but never drop, reword, or reclassify one, and never "
     "create a new atom of this kind: it means 'the learner wrote this'). "
+    "Their exact answers are quoted beside these notes already, so do not quote them: say what to "
+    "watch for and how to get it right, in terms of the cause given. Where a component is marked "
+    "weak or shaky, explain it more fully; where it is solid, a sentence will do. "
     "Fold the new material and outcomes into the existing atoms: restructure freely, merge "
-    "duplicates, keep ids for atoms you carry forward, omit ids for genuinely new atoms.\n\n"
+    "duplicates, never leave out something already covered, keep ids for atoms you carry forward, omit ids for genuinely new atoms.\n\n"
     "These notes belong to ONE topic, named at the top of the prompt. The study activity you "
     "are shown is gathered across the learner's whole subject, so much of it may be about "
     "sibling topics: use only what is genuinely about THIS topic, and reply "
@@ -106,6 +116,8 @@ class TopicContext:
     description: str | None = None
     kcs: tuple[tuple[str, str], ...] = ()
     """(kc_id, kc name) for every KC in the topic — the catalog atoms may cite."""
+    standing: Mapping[str, str] = field(default_factory=dict)
+    """kc_id -> where the learner stands on it (W10), for the ones with any evidence."""
 
     @property
     def allowed_kc_ids(self) -> set[str]:
@@ -114,7 +126,12 @@ class TopicContext:
     def as_prompt(self) -> str:
         described = f" — {self.description}" if self.description else ""
         catalog = (
-            "\n".join(f"- {kc_id}: {name}" for kc_id, name in self.kcs) or "- (none defined yet)"
+            "\n".join(
+                f"- {kc_id}: {name}"
+                + (f" ({self.standing[kc_id]})" if kc_id in self.standing else "")
+                for kc_id, name in self.kcs
+            )
+            or "- (none defined yet)"
         )
         return (
             f"Topic: {self.name!r} in the subject {self.subject_name!r}{described}\n"
@@ -257,6 +274,24 @@ def _carry_learner_atoms(prior: list[dict], new: list[dict]) -> list[dict] | Non
     return carried
 
 
+def _keep_covered(prior: list[dict], new: list[dict]) -> list[dict]:
+    """``new``, with back whatever the merge lost (W10). A merge may fold one atom into another
+    of its kind about the same components; it may not make covered material disappear."""
+    ids = {atom["id"] for atom in new}
+    covered = {
+        kind: {kc for a in new if a["kind"] == kind for kc in a["kc_ids"]} for kind in ATOM_KINDS
+    }
+    lost = [
+        atom
+        for atom in prior
+        if atom.get("id") not in ids
+        and not (atom.get("kc_ids") and set(atom["kc_ids"]) <= covered[atom["kind"]])
+    ]
+    if lost:
+        log.info("note_distill.kept_covered", count=len(lost))
+    return [*lost, *new]
+
+
 async def distill(
     llm: LLMClient,
     *,
@@ -318,7 +353,9 @@ async def distill(
     if carried is None:
         log.warning("note_distill.learner_atom_dropped")
         return None, completion.usage
-    return DistillResult(atoms=settled + carried, no_change=False), completion.usage
+    return DistillResult(
+        atoms=settled + _keep_covered(atoms, carried), no_change=False
+    ), completion.usage
 
 
 async def absorb(
@@ -381,7 +418,7 @@ async def render(
 def mechanical_render(atoms: list[dict]) -> str:
     """Deterministic, LLM-free markdown of a substrate — the revision source view."""
     sections: list[str] = []
-    for kind in ATOM_KINDS:
+    for kind in (*ATOM_KINDS, *EVIDENCE_KINDS):
         group = [a["md"] for a in atoms if a.get("kind") == kind]
         if group:
             sections.append("\n\n".join([_KIND_HEADINGS[kind], *group]))

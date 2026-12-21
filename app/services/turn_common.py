@@ -220,6 +220,10 @@ def build_check_result(
                 status=after[kc.id].status if kc.id in after else None,
                 status_reason=after[kc.id].reason if kc.id in after else None,
                 prior_status=before[kc.id].status if kc.id in before else None,
+                state=after[kc.id].reading.state if kc.id in after else None,
+                basis=after[kc.id].reading.basis if kc.id in after else None,
+                prior_state=before[kc.id].reading.state if kc.id in before else None,
+                prior_basis=before[kc.id].reading.basis if kc.id in before else None,
                 first_evidence=kc.id in before and not before[kc.id].measured,
             )
         )

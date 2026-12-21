@@ -163,3 +163,17 @@ def test_without_history_nothing_escalates() -> None:
     kc_id = uuid.uuid4()
     notes = feedback.diagnosis_notes(_result(kc_id, FailureKind.CONCEPTUAL), {kc_id: "Velocity"})
     assert any("Re-teach the idea itself" in note for note in notes)
+
+
+def test_repeated_careless_slips_never_read_as_a_wrong_idea() -> None:
+    """They know it, however often they slip (W10): suggest a check, do not re-teach."""
+    kc_id = uuid.uuid4()
+    note = " ".join(
+        feedback.diagnosis_notes(
+            _result(kc_id, FailureKind.CARELESS),
+            {kc_id: "Velocity"},
+            prior_kinds={kc_id: {FailureKind.CARELESS: 4}},
+        )
+    )
+    assert "5th careless slip" in note and "do not re-teach" in note
+    assert "settled wrong idea" not in note

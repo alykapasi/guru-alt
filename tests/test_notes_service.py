@@ -68,13 +68,20 @@ async def _seed(db_session: AsyncSession) -> tuple[Learner, Topic, KC]:
     return learner, topic, kc
 
 
-async def _add_observation(db_session: AsyncSession, learner: Learner, kc: KC) -> None:
+async def _add_observation(
+    db_session: AsyncSession, learner: Learner, kc: KC, *, score: float = 0.0
+) -> None:
     db_session.add(
         LearningEvent(
             learner_id=learner.id,
             kc_id=kc.id,
             event_type="observation",
-            payload={"score": 0.0, "item_id": None, "response": {"text": "wrong"}, "hints_used": 1},
+            payload={
+                "score": score,
+                "item_id": None,
+                "response": {"text": "wrong"},
+                "hints_used": 1,
+            },
         )
     )
     await db_session.flush()
@@ -119,7 +126,8 @@ async def test_first_refresh_creates_note_revision_and_render(db_session: AsyncS
     learner, topic, kc = await _seed(db_session)
     await _add_observation(db_session, learner, kc)
     view = await notes_svc.refresh_note(db_session, _distill_then_render(ATOMS), learner.id, topic)
-    assert view.content_md == RENDERED
+    assert view.content_md is not None and view.content_md.startswith(RENDERED)
+    assert "> wrong" in view.content_md  # the mistake itself, which no model wrote (W10)
     assert view.revision_ordinal == 1
     assert view.stale is False
     note = await notes_svc.get_note(db_session, learner.id, topic.id)
@@ -276,7 +284,7 @@ async def test_a_lone_flashcard_review_distills_once_and_then_clears(
 
 async def test_no_change_advances_watermark_without_revision(db_session: AsyncSession) -> None:
     learner, topic, kc = await _seed(db_session)
-    await _add_observation(db_session, learner, kc)
+    await _add_observation(db_session, learner, kc, score=1.0)
     llm = fake_llm_client('{"no_change": true}')
     view = await notes_svc.refresh_note(db_session, llm, learner.id, topic)
     assert view.stale is False  # watermark advanced past the event
@@ -384,7 +392,7 @@ async def test_format_cascade(db_session: AsyncSession) -> None:
     view = await notes_svc.note_view(db_session, learner.id, topic)
     assert view.effective_format == "narrative"
     # explicit choice wins over everything; set_format also renders the new format
-    await _add_observation(db_session, learner, kc)
+    await _add_observation(db_session, learner, kc, score=1.0)
     await notes_svc.refresh_note(db_session, _distill_then_render(ATOMS), learner.id, topic)
     llm = fake_llm_client(script=[FakeTurn(text="mnemonic render")])
     view = await notes_svc.set_format(db_session, llm, learner.id, topic, "mnemonic")

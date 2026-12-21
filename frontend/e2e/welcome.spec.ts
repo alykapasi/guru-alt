@@ -112,8 +112,8 @@ test("a newcomer goes from a goal straight into a first lesson that sets them up
   await page.goto("/app/dashboard");
   const idea = page.getByRole("button", { name: /Getting there/ }).first();
   await idea.click();
-  await expect(page.getByText(/expected score, /).last()).toBeVisible();
-  await expect(page.getByText(/say how sure Guru is of it/)).toBeVisible();
+  await expect(page.getByText(/Likely score on an average question/)).toBeVisible();
+  await expect(page.getByText(/shows where your score probably lies/)).toBeVisible();
   await expectAccessible(page);
   await page.goto(lessonUrl);
 

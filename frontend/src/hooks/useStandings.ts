@@ -9,9 +9,7 @@ export function useStandings(subjectId: string): Map<string, Standing> {
     () =>
       new Map(
         (data?.topics ?? []).flatMap((t) =>
-          (t.kcs ?? []).map(
-            (k) => [k.kc_id, standingOf(k.status ?? "untested", k.ability)] as const,
-          ),
+          (t.kcs ?? []).map((k) => [k.kc_id, standingOf(k)] as const),
         ),
       ),
     [data],

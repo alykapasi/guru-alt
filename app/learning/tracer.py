@@ -158,6 +158,11 @@ def estimator_from(name: str, config: dict[str, float]) -> MasteryEstimator:
     )
 
 
+def expected_score(ability: float) -> float:
+    """The expected score, 0 to 1, on a question of average difficulty."""
+    return _sigmoid(ability)
+
+
 def _sigmoid(x: float) -> float:
     """Numerically stable logistic."""
     if x >= 0.0:

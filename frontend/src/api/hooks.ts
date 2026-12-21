@@ -644,6 +644,35 @@ export function useSubjectMastery(subjectId: string | undefined) {
   });
 }
 
+/** A subject's ideas and how they depend on each other (W10). Kept under "mastery" so whatever
+ * refreshes where an idea stands refreshes this too. */
+export function useSubjectWeb(subjectId: string) {
+  return useQuery({
+    queryKey: ["mastery", subjectId, "web"],
+    queryFn: async () => {
+      const { data, error } = await api.GET("/api/v1/subjects/{subject_id}/understanding", {
+        params: { path: { subject_id: subjectId } },
+      });
+      if (error) throw error;
+      return data;
+    },
+  });
+}
+
+/** Why one idea stands where it does, from stored evidence (W10). */
+export function useWhy(subjectId: string, kcId: string) {
+  return useQuery({
+    queryKey: ["mastery", subjectId, "why", kcId],
+    queryFn: async () => {
+      const { data, error } = await api.GET("/api/v1/kcs/{kc_id}/understanding", {
+        params: { path: { kc_id: kcId } },
+      });
+      if (error) throw error;
+      return data;
+    },
+  });
+}
+
 export function useActivity() {
   return useQuery({
     queryKey: ["activity"],

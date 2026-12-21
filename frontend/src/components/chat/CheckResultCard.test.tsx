@@ -228,8 +228,9 @@ describe("where the idea stands after an answer (W9)", () => {
       components: [
         component({
           ability: 0.3,
-          status: "in_progress",
-          prior_status: "untested",
+          state: "shaky",
+          basis: "measured",
+          prior_state: "untested",
           status_reason: "A few more correct answers on this.",
           first_evidence: true,
           ...overrides,
@@ -248,12 +249,12 @@ describe("where the idea stands after an answer (W9)", () => {
   });
 
   it("calls an idea weak only once answers say so", () => {
-    render(<CheckResultCard result={moved({ ability: -0.4 })} />);
+    render(<CheckResultCard result={moved({ state: "weak" })} />);
     expect(screen.getByText("Needs work")).toBeInTheDocument();
   });
 
   it("says why something counts as mastered", () => {
-    render(<CheckResultCard result={moved({ status: "mastered", status_reason: null })} />);
+    render(<CheckResultCard result={moved({ state: "solid", status_reason: null })} />);
     expect(screen.getByText("Mastered")).toBeInTheDocument();
     expect(screen.getByText(/shown this on your own/)).toBeInTheDocument();
   });

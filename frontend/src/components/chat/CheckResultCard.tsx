@@ -39,6 +39,7 @@ import { ProbeOffer } from "./ProbeOffer";
 const FAILURE_COPY: Record<string, string> = {
   notation: "The idea was right — the notation wasn't",
   procedural: "Right method, slip along the way",
+  careless: "You know this — just a slip",
   conceptual: "The idea itself needs another look",
   prerequisite: "Something earlier is getting in the way",
 };
@@ -92,12 +93,12 @@ function Movement({ component }: { component: CheckComponent }) {
 /** Where the idea stands now and why, in one line (W9). The first answer says it is the first:
  * before it there was no level to have moved from. */
 function StandingLine({ component }: { component: CheckComponent }) {
-  if (!component.status) return null;
-  const standing = standingOf(component.status, component.ability);
-  const was = component.prior_status
-    ? standingOf(component.prior_status, component.prior_ability)
+  if (!component.state) return null;
+  const standing = standingOf(component);
+  const was = component.prior_state
+    ? standingOf({ state: component.prior_state, basis: component.prior_basis })
     : standing;
-  const why = component.status_reason ?? (standing === "mastered" ? MASTERED_REASON : "");
+  const why = component.status_reason ?? (standing === "solid" ? MASTERED_REASON : "");
   return (
     <>
       <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -205,7 +206,7 @@ export function CheckResultCard({
   // Neither the learner's word nor a photo that hid something moved anything, so there is no
   // score and no movement to show (W8).
   const marked = !result.self_reported && result.recorded !== false;
-  const moved = marked && result.components.some((c) => c.status);
+  const moved = marked && result.components.some((c) => c.state);
   return (
     <section
       aria-label="How your answer was graded"

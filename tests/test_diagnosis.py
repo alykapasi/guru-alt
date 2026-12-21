@@ -35,7 +35,7 @@ ANSWER = "I multiplied the matrix by its transpose and then took the inverse."
 
 @pytest.mark.parametrize(
     "kind",
-    ["notation", "procedural", "conceptual", "prerequisite", "incomplete"],
+    ["notation", "procedural", "careless", "conceptual", "prerequisite", "incomplete"],
 )
 def test_every_kind_in_the_vocabulary_round_trips(kind: str) -> None:
     parsed = diag.parse({"kind": kind, "confidence": 0.5}, response_text=ANSWER)

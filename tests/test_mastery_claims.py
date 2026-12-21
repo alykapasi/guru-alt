@@ -17,6 +17,7 @@ from app.learning.mastery import Observation
 from app.learning.mastery_policy import Stakes, mastery_policy
 from app.learning.rollup import KCStatus
 from app.learning.tracer import Estimate
+from app.learning.understanding import LAPSED_REASON, State
 from app.llm.registry import fake_llm_client
 from app.main import app
 from app.models.assessment import EvidenceKind, Item, ItemKC, ItemType
@@ -181,7 +182,7 @@ async def test_one_long_sitting_moves_the_plan_on_but_is_not_called_mastered(
     assert read.status_reason == "One more unaided check on this, a day or more from now."
 
 
-async def test_an_achievement_outlives_misses_and_says_a_refresh_is_due(
+async def test_an_achievement_outlives_misses_and_says_a_later_answer_went_wrong(
     db_session: AsyncSession,
 ) -> None:
     learner, subject, kc = await _component(db_session)
@@ -191,7 +192,8 @@ async def test_an_achievement_outlives_misses_and_says_a_refresh_is_due(
         await _answer(db_session, learner, kc, days_ago=0.5 - i * 0.01, score=0.0)
     read = await _read(db_session, learner, subject)
     assert (read.mastered, read.achieved_at) == (True, earned)
-    assert read.status_reason is not None and "refresh" in read.status_reason
+    # Kept as achieved, and no longer shown as solid (W10).
+    assert read.state is not State.SOLID and read.status_reason == LAPSED_REASON
     assert await plan_svc.mastered_kc_ids(db_session, learner.id, [kc.id]) == set()
 
 

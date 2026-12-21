@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, computed_field, model_validat
 from app.learning.lesson_blocks import LessonBlock
 from app.learning.photo_grading import MAX_PHOTOS, Criterion
 from app.learning.rollup import KCStatus
+from app.learning.understanding import Basis, State
 from app.rag import coverage as coverage_rules
 from app.rag.coverage import Coverage
 from app.schemas.assessment import ItemRead, ProbeOfferRead
@@ -86,6 +87,11 @@ class CheckComponentRead(BaseModel):
     status: KCStatus | None = None
     status_reason: str | None = None
     prior_status: KCStatus | None = None
+    # The same two, in the terms the learner is shown (W10): state, and measured or inferred.
+    state: State | None = None
+    basis: Basis | None = None
+    prior_state: State | None = None
+    prior_basis: Basis | None = None
     # Nothing had been measured before this answer, so ``prior_ability`` is only the default
     # and must not be shown as a level the learner moved from.
     first_evidence: bool = False

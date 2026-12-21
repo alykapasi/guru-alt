@@ -7,6 +7,9 @@ import { apiFetch } from "./client";
 
 export type NoteFormat = "outline" | "narrative" | "mnemonic" | "worked_examples";
 
+/** Focus shortens what is solid; full keeps everything covered (W10). */
+export type NoteViewName = "focus" | "full";
+
 export interface NoteRead {
   topic_id: string;
   topic_name: string;
@@ -18,6 +21,8 @@ export interface NoteRead {
   stale: boolean;
   revision_ordinal: number | null;
   updated_at: string | null;
+  /** The focus view leaves something out, so there is a choice of view to offer. */
+  has_focus?: boolean;
 }
 
 export interface NoteIndexEntry {
@@ -79,10 +84,16 @@ export function useNotesIndex(subjectId: string | null) {
   });
 }
 
-export function useNote(topicId: string) {
+export function fetchNote(topicId: string, view: NoteViewName): Promise<NoteRead> {
+  return jfetch<NoteRead>(`/topics/${topicId}/note?view=${view}`);
+}
+
+export function useNote(topicId: string, view: NoteViewName) {
   return useQuery({
-    queryKey: ["note", topicId],
-    queryFn: () => jfetch<NoteRead>(`/topics/${topicId}/note`),
+    queryKey: ["note", topicId, view],
+    queryFn: () => fetchNote(topicId, view),
+    // Switching view keeps the page up while the other one loads, but never another topic's note.
+    placeholderData: (previous) => (previous?.topic_id === topicId ? previous : undefined),
   });
 }
 
@@ -96,10 +107,11 @@ function useInvalidateNote(topicId: string) {
   };
 }
 
-export function useRefreshNote(topicId: string) {
+export function useRefreshNote(topicId: string, view: NoteViewName) {
   const invalidate = useInvalidateNote(topicId);
   return useMutation({
-    mutationFn: () => jfetch<NoteRead>(`/topics/${topicId}/note/refresh`, { method: "POST" }),
+    mutationFn: () =>
+      jfetch<NoteRead>(`/topics/${topicId}/note/refresh?view=${view}`, { method: "POST" }),
     onSuccess: invalidate,
   });
 }
@@ -127,11 +139,11 @@ export function useEditNote(topicId: string) {
   });
 }
 
-export function useSetFormat(topicId: string) {
+export function useSetFormat(topicId: string, view: NoteViewName) {
   const invalidate = useInvalidateNote(topicId);
   return useMutation({
     mutationFn: (format: NoteFormat | null) =>
-      jfetch<NoteRead>(`/topics/${topicId}/note/format`, {
+      jfetch<NoteRead>(`/topics/${topicId}/note/format?view=${view}`, {
         method: "PATCH",
         body: JSON.stringify({ format }),
       }),

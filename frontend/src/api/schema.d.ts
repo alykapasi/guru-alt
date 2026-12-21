@@ -1253,6 +1253,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/kcs/{kc_id}/understanding": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Kc Why
+         * @description Why one idea stands where it does, from stored evidence only (W10).
+         */
+        get: operations["get_kc_why_api_v1_kcs__kc_id__understanding_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me": {
         parameters: {
             query?: never;
@@ -2558,6 +2578,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/subjects/{subject_id}/understanding": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Subject Web
+         * @description The subject's ideas, how they depend on each other, and where each one stands (W10).
+         */
+        get: operations["get_subject_web_api_v1_subjects__subject_id__understanding_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/topics/{topic_id}/expand": {
         parameters: {
             query?: never;
@@ -2923,6 +2963,37 @@ export interface components {
             marked: boolean;
         };
         /**
+         * AttemptRead
+         * @description One past answer. ``cause`` is null where no grader said why.
+         */
+        AttemptRead: {
+            /** Answer */
+            answer: string | null;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Cause */
+            cause: string | null;
+            /** Correct */
+            correct: boolean | null;
+            /** Question */
+            question: string | null;
+            /** Quote */
+            quote: string | null;
+            /** Score */
+            score: number | null;
+            tier: components["schemas"]["Tier"];
+            /** Unaided */
+            unaided: boolean;
+        };
+        /**
+         * Basis
+         * @enum {string}
+         */
+        Basis: "measured" | "inferred";
+        /**
          * BeliefRead
          * @description One belief behind a dimension (W4): where it sits and how sure Guru is of it. ``mean``
          *     is a share per category for a categorical belief.
@@ -2991,6 +3062,7 @@ export interface components {
         CheckComponentRead: {
             /** Ability */
             ability: number;
+            basis?: components["schemas"]["Basis"] | null;
             /** Failure Detail */
             failure_detail?: string | null;
             /** Failure Kind */
@@ -3009,11 +3081,14 @@ export interface components {
             kc_name: string;
             /** Prior Ability */
             prior_ability: number;
+            prior_basis?: components["schemas"]["Basis"] | null;
+            prior_state?: components["schemas"]["State"] | null;
             prior_status?: components["schemas"]["KCStatus"] | null;
             /** Recurrence */
             recurrence?: number | null;
             /** Score */
             score?: number | null;
+            state?: components["schemas"]["State"] | null;
             status?: components["schemas"]["KCStatus"] | null;
             /** Status Reason */
             status_reason?: string | null;
@@ -3602,7 +3677,7 @@ export interface components {
          * @description What went wrong, in the terms that change what should happen next.
          * @enum {string}
          */
-        FailureKind: "none" | "notation" | "procedural" | "conceptual" | "prerequisite" | "incomplete";
+        FailureKind: "none" | "notation" | "procedural" | "careless" | "conceptual" | "prerequisite" | "incomplete";
         /**
          * ForeignPrerequisiteRead
          * @description A prerequisite this subject declares on a component another subject owns (S24).
@@ -3830,6 +3905,29 @@ export interface components {
             learner_id: string;
             /** Token */
             token: string;
+        };
+        /**
+         * InferredRead
+         * @description Evidence passed along from another component, and what it did to the guess here: the
+         *     expected score before and after, 0 to 1. ``before`` is null for a carried-over start.
+         */
+        InferredRead: {
+            /** After */
+            after: number;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Before */
+            before: number | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "answered_well" | "answered_badly" | "linked";
+            /** Source Name */
+            source_name: string | null;
         };
         /**
          * IngestionBacklog
@@ -4063,6 +4161,16 @@ export interface components {
             achieved_at?: string | null;
             /** Assessed */
             assessed: boolean;
+            /** Band High */
+            band_high?: number | null;
+            /** Band Low */
+            band_low?: number | null;
+            basis?: components["schemas"]["Basis"] | null;
+            /**
+             * Check Due
+             * @default false
+             */
+            check_due: boolean;
             /** Combined Ability */
             combined_ability?: number | null;
             /** Combined Uncertainty */
@@ -4098,6 +4206,8 @@ export interface components {
             self_reported_attempts: number;
             /** @default exam */
             stakes: components["schemas"]["Stakes"];
+            /** @default untested */
+            state: components["schemas"]["State"];
             /** @default untested */
             status: components["schemas"]["KCStatus"];
             /** Status Reason */
@@ -4162,6 +4272,22 @@ export interface components {
          * @enum {string}
          */
         KCStatus: "untested" | "inferred" | "in_progress" | "mastered";
+        /** KCWhyRead */
+        KCWhyRead: {
+            /** Attempts */
+            attempts: components["schemas"]["AttemptRead"][];
+            /** Inferred */
+            inferred: components["schemas"]["InferredRead"][];
+            kc: components["schemas"]["KCMasteryRead"];
+            /** Last Unaided Success At */
+            last_unaided_success_at: string | null;
+            /** Next Action */
+            next_action: ("review" | "test_out") | null;
+            /** Prerequisites */
+            prerequisites: string[];
+            /** Total Attempts */
+            total_attempts: number;
+        };
         /**
          * Latency
          * @description One timing's percentiles, and how many calls they were computed over.
@@ -4627,6 +4753,11 @@ export interface components {
             format: ("outline" | "narrative" | "mnemonic" | "worked_examples") | null;
             /** Generated Md */
             generated_md?: string | null;
+            /**
+             * Has Focus
+             * @default false
+             */
+            has_focus: boolean;
             /** Learner Authored Md */
             learner_authored_md?: string | null;
             /** Revision Ordinal */
@@ -5401,6 +5532,11 @@ export interface components {
             text: string;
         };
         /**
+         * State
+         * @enum {string}
+         */
+        State: "untested" | "weak" | "shaky" | "solid";
+        /**
          * StatedClaimsRead
          * @description What was recorded. Empty when free text said nothing a belief covers.
          */
@@ -5533,6 +5669,18 @@ export interface components {
              */
             sources_only: boolean;
         };
+        /** SubjectWebRead */
+        SubjectWebRead: {
+            /** Edges */
+            edges: components["schemas"]["WebEdgeRead"][];
+            /** Nodes */
+            nodes: components["schemas"]["WebNodeRead"][];
+            /**
+             * Subject Id
+             * Format: uuid
+             */
+            subject_id: string;
+        };
         /**
          * SupportReportRead
          * @description Whether a block's citations actually carry what it says (S28).
@@ -5625,6 +5773,12 @@ export interface components {
             /** Text */
             text: string;
         };
+        /**
+         * Tier
+         * @description What kind of evidence an event is. Only ``measured`` may ever satisfy a mastery bar.
+         * @enum {string}
+         */
+        Tier: "measured" | "inferred" | "self_reported";
         /** TopicCreate */
         TopicCreate: {
             /** Description */
@@ -5740,6 +5894,104 @@ export interface components {
          * @enum {string}
          */
         Verdict: "met" | "not_met" | "unclear";
+        /** WebEdgeRead */
+        WebEdgeRead: {
+            /**
+             * Kc Id
+             * Format: uuid
+             */
+            kc_id: string;
+            /**
+             * Prereq Kc Id
+             * Format: uuid
+             */
+            prereq_kc_id: string;
+        };
+        /** WebNodeRead */
+        WebNodeRead: {
+            /** Ability */
+            ability: number;
+            /** Achieved At */
+            achieved_at?: string | null;
+            /** Assessed */
+            assessed: boolean;
+            /** Band High */
+            band_high?: number | null;
+            /** Band Low */
+            band_low?: number | null;
+            basis?: components["schemas"]["Basis"] | null;
+            /**
+             * Check Due
+             * @default false
+             */
+            check_due: boolean;
+            /** Combined Ability */
+            combined_ability?: number | null;
+            /** Combined Uncertainty */
+            combined_uncertainty?: number | null;
+            /**
+             * Distinct Items
+             * @default 0
+             */
+            distinct_items: number;
+            /**
+             * Inferred Weight
+             * @default 0
+             */
+            inferred_weight: number;
+            /**
+             * Kc Id
+             * Format: uuid
+             */
+            kc_id: string;
+            /** Kc Name */
+            kc_name: string;
+            /** Level */
+            level: number;
+            /** Mastered */
+            mastered: boolean;
+            /** Other Subject */
+            other_subject?: string | null;
+            /**
+             * Retention Shown
+             * @default false
+             */
+            retention_shown: boolean;
+            /**
+             * Self Reported Attempts
+             * @default 0
+             */
+            self_reported_attempts: number;
+            /** @default exam */
+            stakes: components["schemas"]["Stakes"];
+            /** @default untested */
+            state: components["schemas"]["State"];
+            /** @default untested */
+            status: components["schemas"]["KCStatus"];
+            /** Status Reason */
+            status_reason?: string | null;
+            /**
+             * Topic Id
+             * Format: uuid
+             */
+            topic_id: string;
+            /** Topic Name */
+            topic_name: string;
+            /** Transfer Setting */
+            transfer_setting?: string | null;
+            /**
+             * Transfer Shown
+             * @default false
+             */
+            transfer_shown: boolean;
+            /**
+             * Unassisted Items
+             * @default 0
+             */
+            unassisted_items: number;
+            /** Uncertainty */
+            uncertainty: number;
+        };
         /**
          * WithdrawRequest
          * @description Unlisting a published subject, with the reason recorded.
@@ -7692,6 +7944,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TestOutQuestionRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_kc_why_api_v1_kcs__kc_id__understanding_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kc_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KCWhyRead"];
                 };
             };
             /** @description Validation Error */
@@ -9783,6 +10066,37 @@ export interface operations {
             };
         };
     };
+    get_subject_web_api_v1_subjects__subject_id__understanding_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                subject_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubjectWebRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     expand_topic_api_v1_topics__topic_id__expand_post: {
         parameters: {
             query?: never;
@@ -9882,7 +10196,9 @@ export interface operations {
     };
     get_note_api_v1_topics__topic_id__note_get: {
         parameters: {
-            query?: never;
+            query?: {
+                view?: "full" | "focus";
+            };
             header?: never;
             path: {
                 topic_id: string;
@@ -9948,7 +10264,9 @@ export interface operations {
     };
     set_format_api_v1_topics__topic_id__note_format_patch: {
         parameters: {
-            query?: never;
+            query?: {
+                view?: "full" | "focus";
+            };
             header?: never;
             path: {
                 topic_id: string;
@@ -9983,7 +10301,9 @@ export interface operations {
     };
     refresh_note_api_v1_topics__topic_id__note_refresh_post: {
         parameters: {
-            query?: never;
+            query?: {
+                view?: "full" | "focus";
+            };
             header?: never;
             path: {
                 topic_id: string;

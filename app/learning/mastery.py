@@ -37,7 +37,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
-from app.learning import evidence, propagation, scheduler, transfer
+from app.learning import evidence, propagation, scheduler, transfer, understanding
 from app.learning import prerequisites as prereq_index
 from app.learning import rollup as rollups
 from app.learning.diagnosis import ACTIONABLE, FailureKind
@@ -54,6 +54,7 @@ from app.learning.mastery_policy import (
     uncertifiable_reason,
 )
 from app.learning.modality import Modality, parse_modality
+from app.learning.rubric_grading import PASS_THRESHOLD
 from app.learning.tracer import (
     Estimate,
     GlickoEstimator,
@@ -622,6 +623,70 @@ class Stand(NamedTuple):
     status: rollups.KCStatus
     reason: str | None
     measured: bool
+    reading: understanding.Reading
+
+
+def stand(
+    standing: KCStanding, evidence: "KCEvidence | None", *, lapsed: bool, now: datetime
+) -> Stand:
+    """One component's stand, from facts already read."""
+    status = standing.status(evidence)
+    return Stand(
+        status,
+        understanding.LAPSED_REASON if lapsed else standing.reason(evidence, now=now),
+        standing.measured_at is not None,
+        understanding.read(
+            status, measured=standing.current, combined=standing.combined, lapsed=lapsed
+        ),
+    )
+
+
+async def lapsed(
+    session: AsyncSession, learner_id: uuid.UUID, standings: Iterable[KCStanding]
+) -> set[uuid.UUID]:
+    """The achieved components a later answer went badly on, that have not been back at their
+    bar since (W10). Time alone never puts one here: it widens the estimate, and a check being
+    due says so. The achievement itself is kept either way."""
+    bars = {
+        s.kc_id: s.policy.bar
+        for s in standings
+        if s.achieved_at is not None and s.at_measurement.conservative < s.policy.bar
+    }
+    if not bars:
+        return set()
+    achieved = LearnerKCState.achieved_at
+    rows = await session.execute(
+        select(
+            LearningEvent.kc_id,
+            LearningEvent.payload["score"].astext.cast(Float),
+            LearningEvent.payload["posterior_ability"].astext.cast(Float),
+            LearningEvent.payload["posterior_uncertainty"].astext.cast(Float),
+        )
+        .join(
+            LearnerKCState,
+            and_(
+                LearnerKCState.kc_id == LearningEvent.kc_id,
+                LearnerKCState.learner_id == LearningEvent.learner_id,
+            ),
+        )
+        .where(
+            LearningEvent.learner_id == learner_id,
+            LearningEvent.kc_id.in_(bars),
+            _demonstrated_clause(),
+            observed_when() > func.timezone("UTC", achieved),
+        )
+        .order_by(observed_when(), LearningEvent.id)
+    )
+    found: set[uuid.UUID] = set()
+    for kc_id, score, ability, uncertainty in rows:
+        if ability is not None and uncertainty is not None:
+            after = Estimate(ability=ability, uncertainty=uncertainty)
+            if after.conservative >= bars[kc_id]:
+                found.discard(kc_id)
+                continue
+        if score is not None and score < PASS_THRESHOLD:
+            found.add(kc_id)
+    return found
 
 
 async def where_it_stands(
@@ -632,11 +697,9 @@ async def where_it_stands(
     now = datetime.now(UTC)
     standings = await kc_standings(session, learner_id, kc_ids, now=now)
     evidence = await kc_evidence(session, learner_id, kc_ids)
+    fallen = await lapsed(session, learner_id, standings.values())
     return {
-        kc: Stand(
-            s.status(evidence.get(kc)), s.reason(evidence.get(kc), now=now), bool(s.measured_at)
-        )
-        for kc, s in standings.items()
+        kc: stand(s, evidence.get(kc), lapsed=kc in fallen, now=now) for kc, s in standings.items()
     }
 
 
@@ -1248,7 +1311,7 @@ async def _sitting_weight(
     """
     end = now.astimezone(UTC).replace(tzinfo=None)
     start = end - timedelta(minutes=get_settings().profile_session_gap_minutes)
-    when = _observed_when()
+    when = observed_when()
     used = await session.scalar(
         select(
             func.sum(
@@ -1290,7 +1353,7 @@ async def _is_new_setting(
                 LearningEvent.learner_id == learner_id,
                 LearningEvent.kc_id == kc_id,
                 LearningEvent.event_type.in_(ATTEMPT_EVENTS),
-                _observed_when() <= now.astimezone(UTC).replace(tzinfo=None),
+                observed_when() <= now.astimezone(UTC).replace(tzinfo=None),
             )
         )
     ).one()
@@ -1965,7 +2028,7 @@ async def passed_since(
     """
     if not opened:
         return set()
-    when = _observed_when()
+    when = observed_when()
     # `when` reads as a naive UTC timestamp — `LearningEvent.created_at` is written naive by
     # Postgres's `now()` (UTC in this deployment), and `observed_at`'s offset is dropped on
     # cast to `DateTime`. Every `at` compared against it must be naive UTC too, or asyncpg
@@ -1976,7 +2039,7 @@ async def passed_since(
     }
     score = LearningEvent.payload["score"].astext.cast(Float)
     counts = and_(
-        _unassisted_clause(),
+        unassisted_clause(),
         func.coalesce(LearningEvent.payload["taught_first"].astext, "false") != "true",
     )
     rows = await session.execute(
@@ -2028,7 +2091,7 @@ async def on_a_run(
         _demonstrated_clause(),
     )
     failed = (
-        select(LearningEvent.kc_id, func.max(_observed_when()).label("at"))
+        select(LearningEvent.kc_id, func.max(observed_when()).label("at"))
         .where(mine, score < threshold)
         .group_by(LearningEvent.kc_id)
         .subquery()
@@ -2040,8 +2103,8 @@ async def on_a_run(
         .where(
             mine,
             score >= threshold,
-            _unassisted_clause(),
-            or_(failed.c.at.is_(None), _observed_when() > failed.c.at),
+            unassisted_clause(),
+            or_(failed.c.at.is_(None), observed_when() > failed.c.at),
         )
         .group_by(LearningEvent.kc_id)
         .having(func.count(distinct(item)) >= passes)
@@ -2064,7 +2127,7 @@ async def reported_well(
             LearningEvent.kc_id.in_(kc_ids),
             LearningEvent.event_type == SELF_REPORT_EVENT,
         )
-        .order_by(LearningEvent.kc_id, _observed_when().desc(), LearningEvent.id.desc())
+        .order_by(LearningEvent.kc_id, observed_when().desc(), LearningEvent.id.desc())
     )
     return {kc_id for kc_id, score in rows if kc_id is not None and score >= REPORTED_WELL}
 
@@ -2088,7 +2151,7 @@ async def got_last_right(
                 LearningEvent.kc_id == kc_id,
                 _demonstrated_clause(),
             )
-            .order_by(_observed_when().desc(), LearningEvent.id.desc())
+            .order_by(observed_when().desc(), LearningEvent.id.desc())
             .limit(1)
         )
     ).first()
@@ -2280,7 +2343,7 @@ def _demonstrated_clause() -> ColumnElement[bool]:
     return LearningEvent.event_type == "observation"
 
 
-def _unassisted_clause() -> ColumnElement[bool]:
+def unassisted_clause() -> ColumnElement[bool]:
     """An attempt made with no hints, not a re-look at the same question, and not given straight
     after a worked example of it (S14). Guided practice teaches before it asks; an answer given
     moments after being shown how is not the independent demonstration retention needs."""
@@ -2291,7 +2354,7 @@ def _unassisted_clause() -> ColumnElement[bool]:
     )
 
 
-def _observed_when() -> ColumnElement[datetime]:
+def observed_when() -> ColumnElement[datetime]:
     """`observed_at` and not `created_at`, for the reason S56 records: `created_at` is the
     transaction's clock, so a batch written together ties and an event recorded with an
     explicit time does not match it at all. Older rows have no `observed_at` and fall back."""
@@ -2317,9 +2380,9 @@ async def kc_evidence(
         return {}
     # An attempt is unassisted when it used no hints and was not a re-look at the same
     # question in the same sitting. Both are recorded per event by ``record_observation``.
-    unassisted = _unassisted_clause()
+    unassisted = unassisted_clause()
     item = LearningEvent.payload["item_id"].astext
-    when = _observed_when()
+    when = observed_when()
     attempt_key = func.coalesce(LearningEvent.attempt_id, LearningEvent.id)
     # The row set now includes self-reports (S56), so every aggregate that used to describe
     # "the evidence" must say which rows demonstrated something and which merely claimed it.
@@ -2399,13 +2462,13 @@ async def _settings_evidence(
     setting), at most a dozen per component however long the history. This runs on every
     graded answer (via the due checks), so it must not grow with a learner's lifetime.
     """
-    when = _observed_when()
+    when = observed_when()
     # Compared as text, as `find_item_for_kc` does: a malformed legacy id must not make every
     # evidence read fail, and a deleted item simply finds no row — which is abstract.
     setting = func.coalesce(Item.setting, transfer.ABSTRACT)
     success = and_(
         _demonstrated_clause(),
-        _unassisted_clause(),
+        unassisted_clause(),
         LearningEvent.payload["correct"].astext == "true",
     )
     attempts = (

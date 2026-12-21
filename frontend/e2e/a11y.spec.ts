@@ -111,3 +111,23 @@ test("on a phone the navigation is a menu", async ({ page }) => {
   await noSidewaysScroll(page);
   await expectAccessible(page);
 });
+
+test("on a phone the understanding web is a list, and an idea opens as a sheet", async ({
+  page,
+}) => {
+  test.skip(!phone(), "phone layout");
+  await signIn(page);
+  await seedSubjectWithPlan(page, `Understand eigenvalues ${Date.now()}`);
+  await page.goto("/app/dashboard");
+  const idea = page.getByRole("button", { name: /Not checked yet/ }).first();
+  await expect(idea).toBeVisible();
+  await expect(page.getByRole("button", { name: /Show as/ })).toHaveCount(0);
+  await noSidewaysScroll(page);
+  await expectAccessible(page);
+  await idea.click();
+  const sheet = page.getByRole("dialog", { name: "Why it stands there" });
+  await expect(sheet.getByRole("button", { name: "Test out" })).toBeVisible();
+  await expectAccessible(page);
+  await sheet.getByRole("button", { name: "Close Why it stands there" }).click();
+  await expect(sheet).toBeHidden();
+});

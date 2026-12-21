@@ -7,6 +7,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 NoteFormat = Literal["outline", "narrative", "mnemonic", "worked_examples"]
+NoteViewName = Literal["full", "focus"]
 
 
 class NoteRead(BaseModel):
@@ -20,6 +21,8 @@ class NoteRead(BaseModel):
     stale: bool
     revision_ordinal: int | None
     updated_at: datetime | None
+    # Whether the focus view leaves anything out, so there is a choice of view to offer (W10).
+    has_focus: bool = False
 
 
 class NoteIndexEntry(BaseModel):

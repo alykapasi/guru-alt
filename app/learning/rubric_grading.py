@@ -56,8 +56,8 @@ components and response. Bump it with any change there: it is recorded with ever
 and a re-grade under the recorded system prompt still rebuilds the message with today's code."""
 
 _DIAGNOSIS_SPEC = (
-    '"diagnosis": {"kind": "none"|"notation"|"procedural"|"conceptual"|"prerequisite"|'
-    '"incomplete", "confidence": <0.0-1.0>, "evidence": "<a short quote from the learner\'s '
+    '"diagnosis": {"kind": "none"|"notation"|"procedural"|"careless"|"conceptual"|'
+    '"prerequisite"|"incomplete", "confidence": <0.0-1.0>, "evidence": "<a short quote from the learner\'s '
     'own words, copied exactly>", "prerequisite": "<what earlier idea is missing, or "">"}'
 )
 """What the grader must say about *why*, not just how far (S09). ``none`` for a component
@@ -66,8 +66,9 @@ checked against the response and a paraphrase cannot."""
 
 _DIAGNOSIS_GUIDANCE = (
     " Distinguish carefully: 'notation' is the right idea with a wrong or missing symbol or "
-    "name; 'procedural' is the right method carried out incorrectly; 'conceptual' is a wrong "
-    "or missing idea; 'prerequisite' is a failure in something earlier that the question "
+    "name; 'procedural' is the right method with a step they do not know how to do; 'careless' "
+    "is the right idea and method with a slip they would likely catch on checking, such as a "
+    "dropped sign or a miscopied number; 'conceptual' is a wrong or missing idea; 'prerequisite' is a failure in something earlier that the question "
     "assumed; 'incomplete' is blank, off-topic or abandoned, where nothing was demonstrated "
     "either way. Use 'none' when the component was answered well."
 )
