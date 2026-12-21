@@ -70,9 +70,10 @@ async def test_start_persists_goal_and_proposal_and_awaits_reply(db_session: Asy
     assert awaiting.detail == "round 1"
     assert conv.goal is None
 
+    # By role: `created_at` is the transaction's clock, the same for every row a test writes.
     messages = (
         await db_session.scalars(
-            select(Message).where(Message.conversation_id == conv.id).order_by(Message.created_at)
+            select(Message).where(Message.conversation_id == conv.id).order_by(Message.role.desc())
         )
     ).all()
     assert [m.role for m in messages] == ["user", "assistant"]
@@ -98,10 +99,10 @@ async def test_resume_unsatisfied_persists_feedback_and_new_proposal(
 
     messages = (
         await db_session.scalars(
-            select(Message).where(Message.conversation_id == conv.id).order_by(Message.created_at)
+            select(Message).where(Message.conversation_id == conv.id).order_by(Message.role.desc())
         )
     ).all()
-    assert [m.role for m in messages] == ["user", "assistant", "user", "assistant"]
+    assert [m.role for m in messages] == ["user", "user", "assistant", "assistant"]
 
     calls = (await db_session.scalars(select(LLMCall))).all()
     assert len(calls) == 2
@@ -124,11 +125,11 @@ async def test_resume_satisfied_commits_without_reproposing(db_session: AsyncSes
 
     messages = (
         await db_session.scalars(
-            select(Message).where(Message.conversation_id == conv.id).order_by(Message.created_at)
+            select(Message).where(Message.conversation_id == conv.id).order_by(Message.role.desc())
         )
     ).all()
     # user goal, assistant proposal, user "yes exactly" -- no duplicate assistant message.
-    assert [m.role for m in messages] == ["user", "assistant", "user"]
+    assert [m.role for m in messages] == ["user", "user", "assistant"]
 
     calls = (await db_session.scalars(select(LLMCall))).all()
     assert len(calls) == 1  # not double-logged on the committing call

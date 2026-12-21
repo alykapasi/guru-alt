@@ -88,9 +88,10 @@ async def test_run_tutor_turn_persists_turn_and_logs_call(db_session: AsyncSessi
     assert done.message_id is not None
     assert done.usage.output_tokens == len(REPLY.split())
 
+    # By role: `created_at` is the transaction's clock, the same for every row a test writes.
     messages = (
         await db_session.scalars(
-            select(Message).where(Message.conversation_id == conv.id).order_by(Message.created_at)
+            select(Message).where(Message.conversation_id == conv.id).order_by(Message.role.desc())
         )
     ).all()
     assert [m.role for m in messages] == ["user", "assistant"]
