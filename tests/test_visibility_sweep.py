@@ -250,6 +250,27 @@ CASES: list[Case] = [
     ),
     Case(
         "GET",
+        "/api/v1/subjects/{subject_id}/stakes",
+        "subject_id",
+        ("subject",),
+        lambda c, t, o: c.get(f"{API}/subjects/{t.subject}/stakes"),
+    ),
+    Case(
+        "PUT",
+        "/api/v1/subjects/{subject_id}/stakes",
+        "subject_id",
+        ("subject",),
+        lambda c, t, o: c.put(f"{API}/subjects/{t.subject}/stakes", json={"level": "safety"}),
+    ),
+    Case(
+        "POST",
+        "/api/v1/kcs/{kc_id}/test-out",
+        "kc_id",
+        ("kc",),
+        lambda c, t, o: c.post(f"{API}/kcs/{t.kc}/test-out"),
+    ),
+    Case(
+        "GET",
         "/api/v1/subjects/{subject_id}/coverage",
         "subject_id",
         ("subject",),

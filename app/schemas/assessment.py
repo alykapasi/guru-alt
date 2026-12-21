@@ -84,6 +84,29 @@ class KCEstimateRead(BaseModel):
     uncertainty: float
 
 
+class TestOutRead(BaseModel):
+    """Where a test-out stands after an answer (W5)."""
+
+    run_id: uuid.UUID
+    kc_id: uuid.UUID
+    passes: int
+    steps: int
+    outcome: Literal["continue", "passed", "corrected"]
+    """``continue``: ask for the next question. ``corrected``: a miss, which lowered Guru's
+    estimate and changed nothing else."""
+    message: str
+
+
+class TestOutQuestionRead(BaseModel):
+    """The question to answer now, through the ordinary answer endpoint, without hints."""
+
+    run_id: uuid.UUID
+    kc_id: uuid.UUID
+    passes: int
+    steps: int
+    item: ItemRead
+
+
 class GradeRead(BaseModel):
     """The grade plus the per-KC mastery the answer produced.
 
@@ -100,6 +123,8 @@ class GradeRead(BaseModel):
     # Why each component fell short (S09). Empty for deterministic grading, which knows the
     # answer was wrong and nothing about why.
     diagnoses: dict[uuid.UUID, Diagnosis] = Field(default_factory=dict)
+    # Set when the question was part of a test-out (W5).
+    test_out: TestOutRead | None = None
 
 
 class ReviewItemRead(BaseModel):

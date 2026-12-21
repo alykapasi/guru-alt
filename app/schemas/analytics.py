@@ -1,9 +1,11 @@
 """Request/response schemas for the dashboard's analytics endpoints."""
 
 import uuid
+from datetime import datetime
 
 from pydantic import BaseModel
 
+from app.learning.mastery_policy import DEFAULT_STAKES, Stakes
 from app.learning.rollup import KCStatus
 
 
@@ -40,6 +42,12 @@ class KCMasteryRead(BaseModel):
     # one has no evidence, the other has evidence below the bar. ``inferred`` has no answers
     # here, only what answers elsewhere suggest — shown as a guess, never as a measurement.
     status: KCStatus = KCStatus.UNTESTED
+    # Why Guru is not calling this mastered, in one line (W5): set for every status short of
+    # mastered, and for an achieved component whose estimate has dropped since.
+    status_reason: str | None = None
+    # When mastery was first shown. Kept from then on, whatever comes after.
+    achieved_at: datetime | None = None
+    stakes: Stakes = DEFAULT_STAKES
     # Measured and inferred evidence together. ``ability``/``uncertainty`` above stay the
     # measured estimate mastery is decided on; these are None until something was inferred.
     combined_ability: float | None = None

@@ -125,6 +125,12 @@ class LearningEvent(UUIDPrimaryKeyMixin, Base):
             "created_at",
             postgresql_where=text("event_type IN ('observation', 'self_report')"),
         ),
+        # Whether a question was part of a test-out, asked on every graded answer (W5).
+        Index(
+            "ix_learning_events_test_out",
+            "learner_id",
+            postgresql_where=text("event_type = 'test_out'"),
+        ),
     )
 
     learner_id: Mapped[uuid.UUID] = mapped_column(

@@ -1125,6 +1125,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/kcs/{kc_id}/test-out": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test Out
+         * @description Ask to be tested on a component (W5): up to three questions, stopping at the first miss.
+         *
+         *     Call it again after each answer for the next question. An unanswered question is returned
+         *     again rather than replaced.
+         */
+        post: operations["test_out_api_v1_kcs__kc_id__test_out_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me": {
         parameters: {
             query?: never;
@@ -2304,6 +2327,31 @@ export interface paths {
         patch: operations["update_source_settings_api_v1_subjects__subject_id__source_settings_patch"];
         trace?: never;
     };
+    "/api/v1/subjects/{subject_id}/stakes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Stakes
+         * @description How strict Guru is about mastery here, and why (W5).
+         */
+        get: operations["get_stakes_api_v1_subjects__subject_id__stakes_get"];
+        /**
+         * Set Stakes
+         * @description Choose a level for yourself, curated subjects included; ``null`` clears the choice. A
+         *     safety-relevant subject cannot be set lower.
+         */
+        put: operations["set_stakes_api_v1_subjects__subject_id__stakes_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/subjects/{subject_id}/topics": {
         parameters: {
             query?: never;
@@ -2936,6 +2984,7 @@ export interface components {
              * Format: uuid
              */
             proposal_id: string;
+            stakes?: components["schemas"]["Stakes"] | null;
             /** Subject Description */
             subject_description: string;
             /** Subject Name */
@@ -3310,6 +3359,7 @@ export interface components {
             estimates: components["schemas"]["KCEstimateRead"][];
             /** Score */
             score: number;
+            test_out?: components["schemas"]["TestOutRead"] | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -3614,6 +3664,8 @@ export interface components {
         KCMasteryRead: {
             /** Ability */
             ability: number;
+            /** Achieved At */
+            achieved_at?: string | null;
             /** Assessed */
             assessed: boolean;
             /** Combined Ability */
@@ -3649,8 +3701,12 @@ export interface components {
              * @default 0
              */
             self_reported_attempts: number;
+            /** @default exam */
+            stakes: components["schemas"]["Stakes"];
             /** @default untested */
             status: components["schemas"]["KCStatus"];
+            /** Status Reason */
+            status_reason?: string | null;
             /** Transfer Setting */
             transfer_setting?: string | null;
             /**
@@ -4734,6 +4790,34 @@ export interface components {
             /** Window Hours */
             window_hours: number;
         };
+        /**
+         * Stakes
+         * @description What a wrong "you've got this" would cost, loosest first.
+         * @enum {string}
+         */
+        Stakes: "curiosity" | "exam" | "safety";
+        /**
+         * StakesRead
+         * @description How strict Guru is about mastery in this subject, for this learner (W5).
+         */
+        StakesRead: {
+            level: components["schemas"]["Stakes"];
+            /** Line */
+            line: string;
+            /** Locked */
+            locked: boolean;
+            /** Options */
+            options: components["schemas"]["Stakes"][];
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "chosen" | "inferred" | "default";
+        };
+        /** StakesUpdate */
+        StakesUpdate: {
+            level: components["schemas"]["Stakes"] | null;
+        };
         /** StoreRetentionRead */
         StoreRetentionRead: {
             /** Disposition */
@@ -4866,6 +4950,54 @@ export interface components {
         SuspendRequest: {
             /** Reason */
             reason: string;
+        };
+        /**
+         * TestOutQuestionRead
+         * @description The question to answer now, through the ordinary answer endpoint, without hints.
+         */
+        TestOutQuestionRead: {
+            item: components["schemas"]["ItemRead"];
+            /**
+             * Kc Id
+             * Format: uuid
+             */
+            kc_id: string;
+            /** Passes */
+            passes: number;
+            /**
+             * Run Id
+             * Format: uuid
+             */
+            run_id: string;
+            /** Steps */
+            steps: number;
+        };
+        /**
+         * TestOutRead
+         * @description Where a test-out stands after an answer (W5).
+         */
+        TestOutRead: {
+            /**
+             * Kc Id
+             * Format: uuid
+             */
+            kc_id: string;
+            /** Message */
+            message: string;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "continue" | "passed" | "corrected";
+            /** Passes */
+            passes: number;
+            /**
+             * Run Id
+             * Format: uuid
+             */
+            run_id: string;
+            /** Steps */
+            steps: number;
         };
         /** TopicCreate */
         TopicCreate: {
@@ -6761,6 +6893,37 @@ export interface operations {
             };
         };
     };
+    test_out_api_v1_kcs__kc_id__test_out_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kc_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TestOutQuestionRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     request_delete_me_api_v1_me_delete: {
         parameters: {
             query?: {
@@ -8564,6 +8727,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SubjectRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_stakes_api_v1_subjects__subject_id__stakes_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                subject_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StakesRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_stakes_api_v1_subjects__subject_id__stakes_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                subject_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StakesUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StakesRead"];
                 };
             };
             /** @description Validation Error */

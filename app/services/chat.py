@@ -478,7 +478,7 @@ async def _declared_check_note(
     It steers; it is not recorded. What is recorded is the level the question is rated at when
     it is first answered (``app.services.check_criteria``).
     """
-    estimate = (await mastery.rollup_subject(session, learner_id, subject_id)).estimate
+    estimate = await mastery.subject_level(session, learner_id, subject_id)
     return declared_check.instruction(
         difficulty.describe(session_runner_svc.practice_target(estimate))
     )

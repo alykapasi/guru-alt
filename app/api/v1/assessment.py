@@ -1,6 +1,7 @@
 """Assessment endpoints: author items and answer them through the adaptive loop."""
 
 import uuid
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel
@@ -8,6 +9,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.api.deps import CurrentLearner, LLMClientDep, SessionDep
 from app.core.config import get_settings
+from app.learning import testing_out
 from app.learning.grading import InvalidResponse, SelfGradeError
 from app.learning.rubric_grading import RubricGradingError
 from app.models.assessment import AUTO_GRADABLE, RUBRIC_GRADABLE, SELF_GRADABLE, ItemType
@@ -18,9 +20,13 @@ from app.schemas.assessment import (
     ItemRead,
     KCEstimateRead,
     ReviewItemRead,
+    TestOutQuestionRead,
+    TestOutRead,
 )
 from app.services import assessment as svc
+from app.services import knowledge as knowledge_svc
 from app.services import session_runner as session_runner_svc
+from app.services import testing_out as testing_out_svc
 
 GRADABLE = AUTO_GRADABLE | RUBRIC_GRADABLE | SELF_GRADABLE
 """Every item type the answer loop can grade: objective, open (rubric), and self-rated."""
@@ -70,6 +76,8 @@ async def answer_item(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             f"{item.item_type} items need self-grading (not yet available)",
         )
+    learner_id = learner.id  # a duplicate attempt rolls back inside, expiring the learner
+    started = datetime.now(UTC)
     try:
         result, states = await svc.answer_item(session, learner.id, item, submission, llm=llm)
     except (InvalidResponse, SelfGradeError) as exc:
@@ -79,6 +87,7 @@ async def answer_item(
         raise HTTPException(
             status.HTTP_502_BAD_GATEWAY, "automatic grading failed; please retry"
         ) from exc
+    step = await testing_out.latest_for_item(session, learner_id, item_id)
     return GradeRead(
         score=result.score,
         correct=result.correct,
@@ -86,6 +95,60 @@ async def answer_item(
         estimates=[KCEstimateRead.model_validate(s) for s in states],
         component_scores=result.component_scores,
         diagnoses=result.diagnoses,
+        # This answer's own step, or the one this attempt id recorded the first time; never an
+        # earlier run's, when the question is simply being practised again.
+        test_out=_test_out_read(step)
+        if step is not None
+        and (
+            step.at >= started
+            or (submission.attempt_id is not None and step.attempt_id == submission.attempt_id)
+        )
+        else None,
+    )
+
+
+_TEST_OUT_MESSAGES: dict[testing_out.Outcome, str] = {
+    "continue": "Noted. Ready for the next one?",
+    "passed": "Passed. That counts as real evidence of what you can do.",
+    "corrected": "Thanks, that corrects Guru's estimate. Nothing you've achieved is lost.",
+}
+
+
+def _test_out_read(step: testing_out.Step) -> TestOutRead | None:
+    if step.outcome is None:
+        return None
+    return TestOutRead(
+        run_id=step.run_id,
+        kc_id=step.kc_id,
+        passes=step.passes,
+        steps=testing_out.STEPS,
+        outcome=step.outcome,
+        message=_TEST_OUT_MESSAGES[step.outcome],
+    )
+
+
+@router.post("/kcs/{kc_id}/test-out", response_model=TestOutQuestionRead)
+async def test_out(
+    kc_id: uuid.UUID, session: SessionDep, learner: CurrentLearner, llm: LLMClientDep
+):
+    """Ask to be tested on a component (W5): up to three questions, stopping at the first miss.
+
+    Call it again after each answer for the next question. An unanswered question is returned
+    again rather than replaced.
+    """
+    _, kc = await knowledge_svc.require_visible_kc(session, kc_id, learner.id)
+    try:
+        step, item = await testing_out_svc.next_question(session, llm, learner_id=learner.id, kc=kc)
+    except testing_out_svc.NothingToAsk as exc:
+        raise HTTPException(
+            status.HTTP_502_BAD_GATEWAY, "could not make a question; please retry"
+        ) from exc
+    return TestOutQuestionRead(
+        run_id=step.run_id,
+        kc_id=step.kc_id,
+        passes=step.passes,
+        steps=testing_out.STEPS,
+        item=svc.item_to_read(item),
     )
 
 

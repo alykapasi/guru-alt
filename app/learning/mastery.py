@@ -41,20 +41,29 @@ from app.learning import evidence, propagation, scheduler, transfer
 from app.learning import prerequisites as prereq_index
 from app.learning import rollup as rollups
 from app.learning.diagnosis import ACTIONABLE, FailureKind
+from app.learning.mastery_policy import (
+    DEFAULT_STAKES,
+    MasteryPolicy,
+    Stakes,
+    effective_stakes,
+    mastery_policy,
+    parse_stakes,
+    status_reason,
+)
 from app.learning.tracer import (
-    DEFAULT_ABILITY,
-    DEFAULT_UNCERTAINTY,
     Estimate,
     GlickoEstimator,
     MasteryEstimator,
+    aggregate,
 )
 from app.models.assessment import EvidenceKind, Item
-from app.models.knowledge import KC, KCEdge, Topic
+from app.models.knowledge import KC, KCEdge, Subject, Topic
 from app.models.learning import LearnerKCState, LearningEvent
+from app.models.preference import LearnerPreference
 
 _SECONDS_PER_DAY = 86_400.0
 
-EVENT_SCHEMA_VERSION = 6
+EVENT_SCHEMA_VERSION = 7
 """Payload shape of an ``observation`` or ``self_report`` event.
 
 1 — score/difficulty/weight/credit and the grader's verdict.
@@ -73,6 +82,9 @@ EVENT_SCHEMA_VERSION = 6
 6 — adds ``evidence`` (W2): the evidence tier on every evidence event, and on an observation
     the factors its ``credit`` is the product of and the ``outcome`` the update used. Earlier
     rows have no tier of their own; ``evidence.tier_of`` reads one from the event type.
+7 — a ``placement_seed`` or ``transfer_seed`` moves the combined estimate only (W5). Before, it
+    was the measured estimate's starting point, so a replay starts an earlier sequence from its
+    seed and a later one from the population prior.
 """
 
 SELF_REPORT_EVENT = "self_report"
@@ -163,6 +175,10 @@ class Observation(BaseModel):
     count as evidence exactly as before — but an answer given straight after being shown how
     is not the unaided demonstration that proves a prerequisite was never the gap. Only
     ``passed_since`` reads it; it is recorded in the payload only when true."""
+
+    test_out: bool = False
+    """Whether the question was part of a test-out (W5). Measured evidence like any other; the
+    flag only keeps a miss from counting toward a detour (``recent_struggle``)."""
 
     item_type: str | None = None
     """The item's ``item_type``, for the factors that depend on the format (W2)."""
@@ -334,10 +350,40 @@ async def estimate_kcs(
 
 
 def is_provisional(state: LearnerKCState) -> bool:
-    """A head start not yet confirmed here (S24). Never mastered, whatever the estimate says:
-    a strong source seeds above the bar, and without this one answer — even a wrong one —
-    would count."""
+    """A head start not yet confirmed here (S24). Never mastered, whatever the estimate says."""
     return state.transferred_at is not None and state.transfer_confirmed_at is None
+
+
+STAKES_KEY = "stakes"
+"""The ``learner_preferences`` key a learner's own stakes level for a subject is stored under
+(W5). Not in the settings catalog: it has a floor, and ``services.stakes`` is what sets it."""
+
+
+async def stakes_by_kc(
+    session: AsyncSession, learner_id: uuid.UUID, kc_ids: Collection[uuid.UUID]
+) -> dict[uuid.UUID, Stakes]:
+    """The stakes level each component is judged at for this learner (W5): its subject's,
+    or the learner's own choice for that subject. A component not found gets the default."""
+    levels = dict.fromkeys(kc_ids, DEFAULT_STAKES)
+    if not levels:
+        return levels
+    rows = await session.execute(
+        select(KC.id, Subject.stakes, LearnerPreference.value)
+        .join(Topic, Topic.id == KC.topic_id)
+        .join(Subject, Subject.id == Topic.subject_id)
+        .outerjoin(
+            LearnerPreference,
+            and_(
+                LearnerPreference.learner_id == learner_id,
+                LearnerPreference.subject_id == Subject.id,
+                LearnerPreference.key == STAKES_KEY,
+            ),
+        )
+        .where(KC.id.in_(list(levels)))
+    )
+    for kc_id, subject, chosen in rows:
+        levels[kc_id] = effective_stakes(parse_stakes(subject), parse_stakes(chosen))
+    return levels
 
 
 class KCStanding(BaseModel):
@@ -369,17 +415,50 @@ class KCStanding(BaseModel):
     measured_weight: float = 0.0
     inferred_weight: float = 0.0
 
-    def status(self, *, bar: float) -> rollups.KCStatus:
-        """Where this component stands. The one place ``mastered`` is decided: measured, not
-        provisional, and the conservative *measured* estimate at the bar. Inferred evidence
-        lives in ``combined``, which this never reads for mastery."""
+    stakes: Stakes = DEFAULT_STAKES
+
+    @property
+    def policy(self) -> MasteryPolicy:
+        return mastery_policy(self.stakes)
+
+    @property
+    def ready(self) -> bool:
+        """Measured here, not provisional, and the conservative *measured* estimate at the bar:
+        what the planner moves on from. Not a claim of mastery — see ``status``."""
+        return (
+            self.measured_at is not None
+            and not self.provisional
+            and self.current.conservative >= self.policy.bar
+        )
+
+    def status(self, evidence: "KCEvidence | None") -> rollups.KCStatus:
+        """Where this component stands. The one place ``mastered`` is decided (W5): achieved
+        already, or ready with the unaided evidence its stakes level asks for. Inferred evidence
+        lives in ``combined``, which this never reads."""
         if self.measured_at is None:
             if self.inferred_at is not None or self.provisional:
                 return rollups.KCStatus.INFERRED
             return rollups.KCStatus.UNTESTED
-        if self.provisional or self.current.conservative < bar:
-            return rollups.KCStatus.IN_PROGRESS
-        return rollups.KCStatus.MASTERED
+        if self.achieved_at is not None:
+            return rollups.KCStatus.MASTERED
+        if self.ready and evidence is not None and evidence.meets(self.policy):
+            return rollups.KCStatus.MASTERED
+        return rollups.KCStatus.IN_PROGRESS
+
+    def reason(self, evidence: "KCEvidence | None", *, now: datetime) -> str | None:
+        """Why this is not mastered yet, in one line (``mastery_policy.status_reason``)."""
+        first = evidence.first_unassisted_at if evidence is not None else None
+        return status_reason(
+            self.status(evidence),
+            self.policy,
+            ready=self.ready,
+            provisional=self.provisional,
+            checks=evidence.unassisted_attempts if evidence is not None else 0,
+            items=evidence.unassisted_items if evidence is not None else 0,
+            days_since_first=(
+                (naive_utc(now) - first).total_seconds() / _SECONDS_PER_DAY if first else None
+            ),
+        )
 
 
 async def kc_standings(
@@ -390,7 +469,7 @@ async def kc_standings(
     now: datetime | None = None,
     estimator: MasteryEstimator = DEFAULT_ESTIMATOR,
 ) -> dict[uuid.UUID, KCStanding]:
-    """State-row facts for many components in one query.
+    """State-row facts for many components, in two queries whatever their number.
 
     Like ``estimate_kcs``, a component with no row still appears, at the unknown prior with
     ``measured_at=None``: absent from the table is a fact about the learner, not a reason to
@@ -406,6 +485,7 @@ async def kc_standings(
             )
         )
     ).all()
+    stakes = await stakes_by_kc(session, learner_id, kc_ids)
     by_kc = {
         state.kc_id: KCStanding(
             kc_id=state.kc_id,
@@ -420,6 +500,7 @@ async def kc_standings(
             inferred_at=state.inferred_at,
             measured_weight=state.measured_weight,
             inferred_weight=state.inferred_weight,
+            stakes=stakes[state.kc_id],
         )
         for state in states
     }
@@ -432,18 +513,30 @@ async def kc_standings(
                 at_measurement=Estimate(),
                 current=Estimate(),
                 achieved_at=None,
+                stakes=stakes[kc_id],
             ),
         )
         for kc_id in kc_ids
     }
 
 
+async def kc_statuses(
+    session: AsyncSession, learner_id: uuid.UUID, standings: Mapping[uuid.UUID, KCStanding]
+) -> dict[uuid.UUID, rollups.KCStatus]:
+    """Each standing's status, reading evidence only where it could change the answer."""
+    undecided = [kc for kc, s in standings.items() if s.ready and s.achieved_at is None]
+    evidence = await kc_evidence(session, learner_id, undecided)
+    return {kc: s.status(evidence.get(kc)) for kc, s in standings.items()}
+
+
 async def _record_achievements(
     session: AsyncSession,
     learner_id: uuid.UUID,
     states: Sequence[LearnerKCState],
+    stakes: Mapping[uuid.UUID, Stakes],
     *,
     now: datetime,
+    estimator: MasteryEstimator,
 ) -> None:
     """Stamp ``achieved_at`` on components that have just earned it, once and for good.
 
@@ -460,50 +553,82 @@ async def _record_achievements(
     observations do not clear it, so the event-log query runs only for the components that
     could actually be achieved, and not at all when none can.
     """
-    settings = get_settings()
-    # The state was written moments ago, so `last_seen_at` is `now` and decay is the
-    # identity — the stored estimate *is* the current one here. Said explicitly so a later
-    # reader neither adds a redundant `kc_standings` call nor reaches for the decayed
-    # estimate in a context where that distinction does not yet exist.
+    # Decay is the identity for a state written moments ago; it matters for ``rejudge``, which
+    # comes back to older ones.
     candidates = [
         state
         for state in states
         if state.achieved_at is None
-        and _estimate_of(state).conservative >= settings.mastery_conservative_bar
+        and state.last_seen_at is not None
         and not is_provisional(state)
+        and estimator.decay(
+            _estimate_of(state), elapsed_days=_elapsed_days(state.last_seen_at, now)
+        ).conservative
+        >= mastery_policy(stakes[state.kc_id]).bar
     ]
     if not candidates:
         return
     evidence = await kc_evidence(session, learner_id, [state.kc_id for state in candidates])
     for state in candidates:
         found = evidence.get(state.kc_id)
-        if found is not None and found.retention_shown(min_days=settings.retention_min_days):
+        if found is not None and found.meets(mastery_policy(stakes[state.kc_id])):
             state.achieved_at = now
+
+
+async def rejudge(
+    session: AsyncSession,
+    learner_id: uuid.UUID,
+    kc_ids: Collection[uuid.UUID],
+    *,
+    now: datetime | None = None,
+    estimator: MasteryEstimator = DEFAULT_ESTIMATOR,
+) -> None:
+    """Re-read measured components under the rule now in force, after their stakes changed
+    (W5). An achievement already recorded stays; a looser rule may record one."""
+    now = now or datetime.now(UTC)
+    states = (
+        await session.scalars(
+            select(LearnerKCState)
+            .where(
+                LearnerKCState.learner_id == learner_id,
+                LearnerKCState.kc_id.in_(list(kc_ids)),
+                LearnerKCState.last_seen_at.is_not(None),
+            )
+            .order_by(LearnerKCState.kc_id)
+            .with_for_update()
+        )
+    ).all()
+    stakes = await stakes_by_kc(session, learner_id, [s.kc_id for s in states])
+    await _record_achievements(session, learner_id, states, stakes, now=now, estimator=estimator)
+    await _mark_evidence(session, learner_id, states, stakes, now=now)
+    await session.flush()
 
 
 async def _mark_evidence(
     session: AsyncSession,
     learner_id: uuid.UUID,
     states: Sequence[LearnerKCState],
+    stakes: Mapping[uuid.UUID, Stakes],
     *,
     now: datetime,
 ) -> None:
     """Record each component's evidence milestones from ``kc_evidence`` (S62).
 
     The one definition of retention and transfer stays ``kc_evidence``; this stores its answer
-    to the three questions the due checks start from. Retention and transfer, once shown, stay
-    shown (more evidence cannot undo them), so a stored "yes" holds until something changes the
-    definition — and then clearing ``evidence_marked_at`` makes the next read recompute it.
+    to the three questions the due checks start from. Retention means the evidence this
+    component's stakes level asks for (W5), so checks keep coming until it is there. Retention
+    and transfer, once shown, stay shown (more evidence cannot undo them), so a stored "yes"
+    holds until something changes the definition — and then clearing ``evidence_marked_at``
+    makes the next read recompute it.
     """
     if not states:
         return
-    min_days = get_settings().retention_min_days
     evidence = await kc_evidence(session, learner_id, [s.kc_id for s in states])
     for state in states:
         found = evidence.get(state.kc_id)
         last = found.last_unassisted_at if found is not None else None
         state.unaided_last_at = last.replace(tzinfo=UTC) if last is not None else None
-        shown = found is not None and found.retention_shown(min_days=min_days)
+        shown = found is not None and found.meets(mastery_policy(stakes[state.kc_id]))
         if not shown:
             state.retention_shown_at = None
         elif state.retention_shown_at is None:
@@ -764,6 +889,7 @@ async def record_observation(
                         "outcome": kc_outcome,
                     },
                     **_taught_first_payload(obs),
+                    **({"test_out": True} if obs.test_out else {}),
                 },
             )
         )
@@ -771,9 +897,12 @@ async def record_observation(
         updated.append(state)
     await session.flush()
     await _confirm_transfers(session, obs.learner_id, demonstrated_states, now=now)
-    await _record_achievements(session, obs.learner_id, demonstrated_states, now=now)
+    stakes = await stakes_by_kc(session, obs.learner_id, [s.kc_id for s in demonstrated_states])
+    await _record_achievements(
+        session, obs.learner_id, demonstrated_states, stakes, now=now, estimator=estimator
+    )
     # Only demonstrated answers: a self-rating is not an unaided demonstration (S56).
-    await _mark_evidence(session, obs.learner_id, demonstrated_states, now=now)
+    await _mark_evidence(session, obs.learner_id, demonstrated_states, stakes, now=now)
     await _propagate(
         session,
         obs.learner_id,
@@ -1101,7 +1230,9 @@ async def seed_prior(
 
     Unlike ``record_observation``, this sets a state directly rather than Bayesian-updating
     a prior — there's no real interaction to weigh, just a soft signal (e.g. placement
-    inference). Only writes if the learner has no existing state for this KC, so it never
+    inference). It sets the *combined* estimate, where teaching starts from, and leaves the
+    measured one at the population prior: what a learner says about themselves never counts
+    toward mastery (W5). Only writes if the learner has no existing state for this KC, so it never
     overwrites real evidence (from an answered item or an earlier seed). Logs a
     ``LearningEvent`` like any other tracer write, for replayability.
     """
@@ -1117,8 +1248,8 @@ async def seed_prior(
     state = LearnerKCState(
         learner_id=learner_id,
         kc_id=kc_id,
-        ability=estimate.ability,
-        uncertainty=estimate.uncertainty,
+        combined_ability=estimate.ability,
+        combined_uncertainty=estimate.uncertainty,
     )
     session.add(state)
     session.add(
@@ -1130,8 +1261,6 @@ async def seed_prior(
                 "ability": estimate.ability,
                 "uncertainty": estimate.uncertainty,
                 "source": source,
-                # A replay starts from this, not from the population prior — which is what
-                # made replayed sequences for placed learners diverge from the first step.
                 "schema_version": EVENT_SCHEMA_VERSION,
                 "evidence": {"tier": evidence.Tier.SELF_REPORTED},
             },
@@ -1155,7 +1284,8 @@ async def seed_transfer(
 
     Only when the source has ability evidence and the target has none — a placement guess on
     the target may be replaced, an answer never. The estimate is the source's, decayed to now,
-    with uncertainty raised to ``transfer_uncertainty_floor``. With several sources, the one
+    with uncertainty raised to ``transfer_uncertainty_floor``, and it becomes the target's
+    *combined* estimate only: mastery here is earned here (W5). With several sources, the one
     giving the higher conservative estimate wins, so a later, weaker link changes nothing.
     Returns the target's state when it was seeded, ``None`` when nothing changed.
     """
@@ -1184,13 +1314,12 @@ async def seed_transfer(
         return None
     if (
         target.transferred_at is not None
-        and _estimate_of(target).conservative >= seeded.conservative
+        and _combined_of(target, now, estimator).conservative >= seeded.conservative
     ):
         return None
-    target.ability, target.uncertainty = seeded.ability, seeded.uncertainty
-    # Reset the combined estimate onto the new seed (W3); it was built on the prior this
-    # replaces. What was inferred stays counted against the cap.
-    target.combined_ability = target.combined_uncertainty = None
+    # Replaces whatever the combined estimate was built on (W3). What was inferred stays
+    # counted against the cap.
+    target.combined_ability, target.combined_uncertainty = seeded.ability, seeded.uncertainty
     target.transferred_from_kc_id = source_kc_id
     target.transferred_at = now
     target.transfer_confirmed_at = None
@@ -1230,7 +1359,6 @@ async def revoke_transfer(
     target = await _get_or_create_state(session, learner_id, target_kc_id)
     if target.transferred_from_kc_id != source_kc_id or target.last_seen_at is not None:
         return False
-    target.ability, target.uncertainty = DEFAULT_ABILITY, DEFAULT_UNCERTAINTY
     target.combined_ability = target.combined_uncertainty = None
     target.transferred_from_kc_id = None
     target.transferred_at = None
@@ -1323,7 +1451,8 @@ async def _marked_states(
     states = list((await session.scalars(stmt)).all())
     unmarked = [s for s in states if s.evidence_marked_at is None]
     if unmarked:
-        await _mark_evidence(session, learner_id, unmarked, now=now)
+        stakes = await stakes_by_kc(session, learner_id, [s.kc_id for s in unmarked])
+        await _mark_evidence(session, learner_id, unmarked, stakes, now=now)
         await session.flush()
     return states
 
@@ -1406,6 +1535,9 @@ async def recent_struggle(
 ) -> Struggle:
     """Read the learner's recent run of attempts at ``kc_id``, newest first.
 
+    A missed test-out question is left out: the learner asked to be tested, and a miss corrects
+    the estimate without sending them anywhere (W5). A passed one still ends a run.
+
     Ordered by ``observed_at``, not ``created_at``, for the reason S56 recorded: `created_at`
     is the transaction's clock, so a batch written together ties and the "most recent"
     attempt would be whichever row the scan happened to reach first.
@@ -1424,6 +1556,10 @@ async def recent_struggle(
                 LearningEvent.kc_id == kc_id,
                 # Both kinds: a run of "Again" is a learner asking for help, which is not a claim.
                 LearningEvent.event_type.in_(ATTEMPT_EVENTS),
+                or_(
+                    LearningEvent.payload["test_out"].astext.is_(None),
+                    LearningEvent.payload["score"].astext.cast(Float) >= threshold,
+                ),
             )
             .order_by(when.desc(), LearningEvent.id.desc())
             .limit(limit)
@@ -1741,8 +1877,22 @@ async def rollup_topic(
     """Roll a topic's components up (equal weight per component), with coverage (W3)."""
     kc_ids = (await session.scalars(select(KC.id).where(KC.topic_id == topic_id))).all()
     standings = await kc_standings(session, learner_id, kc_ids, now=now, estimator=estimator)
-    bar = get_settings().mastery_conservative_bar
-    return rollups.components([(s.current, s.status(bar=bar)) for s in standings.values()])
+    statuses = await kc_statuses(session, learner_id, standings)
+    return rollups.components([(s.current, statuses[kc]) for kc, s in standings.items()])
+
+
+async def subject_level(
+    session: AsyncSession, learner_id: uuid.UUID, subject_id: uuid.UUID
+) -> Estimate:
+    """The best guess at a learner's level across a subject, head starts and inferred evidence
+    included — for pitching a question, never for a mastery claim."""
+    kc_ids = (
+        await session.scalars(
+            select(KC.id).join(Topic, Topic.id == KC.topic_id).where(Topic.subject_id == subject_id)
+        )
+    ).all()
+    standings = await kc_standings(session, learner_id, kc_ids)
+    return aggregate([s.combined for s in standings.values()])
 
 
 async def rollup_subject(
@@ -1769,12 +1919,10 @@ async def rollup_subject(
     standings = await kc_standings(
         session, learner_id, [kc_id for kc_id, _ in rows], now=now, estimator=estimator
     )
-    bar = get_settings().mastery_conservative_bar
+    statuses = await kc_statuses(session, learner_id, standings)
     return rollups.nodes(
         [
-            rollups.components(
-                [(standings[k].current, standings[k].status(bar=bar)) for k in kc_ids]
-            )
+            rollups.components([(standings[k].current, statuses[k]) for k in kc_ids])
             for kc_ids in kcs_by_topic.values()
         ]
     )
@@ -1856,8 +2004,9 @@ class KCEvidence(BaseModel):
     # has no span to measure and a 0.0 would read as "measured, and it was zero".
     unassisted_attempts: int
     unassisted_span_days: float | None
-    # When the latest unaided demonstration was (naive UTC), or None — what a retention check
-    # is timed from (S14).
+    # When the first and the latest unaided demonstration were (naive UTC), or None. A
+    # retention check is timed from the latest (S14).
+    first_unassisted_at: datetime | None = None
     last_unassisted_at: datetime | None = None
     # Every setting this component's attempts were set in (S14; NULL and deleted items are
     # abstract), and the setting of the earliest unaided, judged, correct answer in a setting
@@ -1874,6 +2023,14 @@ class KCEvidence(BaseModel):
     def transfer_shown(self) -> bool:
         """Applied unaided, correctly, in a setting it was never practised in (S14)."""
         return self.transfer_setting is not None
+
+    def meets(self, policy: MasteryPolicy) -> bool:
+        """Whether there is the unaided evidence ``policy`` asks for besides its bar (W5)."""
+        return policy.evidence_met(
+            checks=self.unassisted_attempts,
+            items=self.unassisted_items,
+            span_days=self.unassisted_span_days,
+        )
 
     def retention_shown(self, *, min_days: float) -> bool:
         """Demonstrated unaided at least twice, at least ``min_days`` apart.
@@ -1984,6 +2141,7 @@ async def kc_evidence(
             unassisted_items=int(unassisted_items or 0),
             unassisted_attempts=unassisted_attempts,
             unassisted_span_days=span,
+            first_unassisted_at=first_unassisted_at,
             last_unassisted_at=last_unassisted_at,
             self_reported_attempts=int(self_reported or 0),
         )
@@ -2197,7 +2355,8 @@ async def mark_unmarked(session: AsyncSession) -> int:
                 )
             )
         ).all()
-        await _mark_evidence(session, learner_id, states, now=datetime.now(UTC))
+        stakes = await stakes_by_kc(session, learner_id, [s.kc_id for s in states])
+        await _mark_evidence(session, learner_id, states, stakes, now=datetime.now(UTC))
         await session.commit()
         marked += len(states)
     return marked
