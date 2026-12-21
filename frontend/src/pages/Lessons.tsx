@@ -19,6 +19,7 @@ import { SubjectMapPanel } from "../components/lessons/SubjectMapPanel";
 import { SourceSettingsPanel } from "../components/lessons/SourceSettingsPanel";
 import { PreferenceControls } from "../components/preferences/PreferenceControls";
 import { Ring } from "../components/nav/Ring";
+import { WaysIn } from "../components/chat/WaysIn";
 import { initials, masteredShare } from "../lib/mastery";
 
 type Subject = components["schemas"]["SubjectRead"];
@@ -235,6 +236,12 @@ function Today({ subjects }: { subjects: Subject[] }) {
         className="bg-base-100 border-base-300 rounded-box border p-6 sm:p-10"
       >
         <NextUp subjects={subjects} />
+      </section>
+      <section aria-labelledby="ways-in" className="flex flex-col gap-4">
+        <h2 id="ways-in" className="text-h2">
+          Or start your own way
+        </h2>
+        <WaysIn subjectId={subjects[0].id} />
       </section>
       <div className="grid gap-10 md:grid-cols-2">
         <ReviewDeck />

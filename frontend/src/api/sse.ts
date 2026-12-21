@@ -125,7 +125,11 @@ export interface SendMessageBody {
   rating?: number;
   /** Uploaded photos answering a hands-on task (W8). */
   photo_ids?: string[];
+  /** How the learner chose to begin a chat (W9). */
+  door?: Door;
 }
+
+export type Door = NonNullable<components["schemas"]["ChatTurnRequest"]["door"]>;
 
 /** The SSE frames that mean the turn reached an end the backend recorded. A stream that stops
  * without one of these did not finish — it was cut off — which is precisely what the old

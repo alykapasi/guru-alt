@@ -38,7 +38,7 @@ function KCNode({
       type="button"
       aria-pressed={selected}
       onClick={onSelect}
-      className={`rounded-field flex w-32 flex-col items-center gap-2 p-2 text-center transition-colors ${
+      className={`rounded-field flex w-40 flex-col items-center gap-2 p-2 text-center transition-colors ${
         selected ? "" : "hover:bg-base-200/70"
       }`}
     >

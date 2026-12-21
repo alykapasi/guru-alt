@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowUp, Bot, MessageCircle, Square } from "lucide-react";
 
 export function Composer({
@@ -8,6 +8,7 @@ export function Composer({
   placeholder = "Message Guru…",
   streaming = false,
   onStop,
+  focus = false,
 }: {
   disabled: boolean;
   onSend: (content: string, mode: "chat" | "agentic" | "workflow") => void;
@@ -18,9 +19,17 @@ export function Composer({
   /** A reply is being written; with `onStop`, Send becomes Stop (S47). */
   streaming?: boolean;
   onStop?: () => void;
+  /** Put the cursor in the box, keeping whatever is typed: the learner has just chosen what to
+   * write about, and choosing again (a new `placeholder`) puts it back. */
+  focus?: boolean;
 }) {
   const [content, setContent] = useState("");
   const [mode, setMode] = useState<"chat" | "agentic">("chat");
+
+  const box = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (focus) box.current?.focus();
+  }, [focus, placeholder]);
 
   function submit() {
     const trimmed = content.trim();
@@ -66,6 +75,7 @@ export function Composer({
           <textarea
             name="message"
             aria-label="Message"
+            ref={box}
             value={content}
             onChange={(e) => setContent(e.target.value)}
             onKeyDown={(e) => {

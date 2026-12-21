@@ -2960,6 +2960,8 @@ export interface components {
             client_turn_id?: string | null;
             /** Content */
             content: string;
+            /** Door */
+            door?: ("problem" | "explain" | "quiz" | "teach_back") | null;
             /**
              * Mode
              * @default chat

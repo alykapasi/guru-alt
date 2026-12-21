@@ -5,7 +5,7 @@ import { useCreateConversation, useSources, useSubjects } from "../../api/hooks"
 import { LoadMore } from "../LoadMore";
 
 /** Picks a conversation's retrieval scope before creating it — a subject (hard content
- * boundary, see MASTERPLAN §7 "Content boundary") or "General" (no library grounding), then
+ * boundary, see MASTERPLAN §7 "Content boundary") or nothing in particular, then
  * optionally narrows to specific sources within that subject's materials. */
 export function NewChatModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -54,7 +54,7 @@ export function NewChatModal({ open, onClose }: { open: boolean; onClose: () => 
         <h2 className="text-h2">New chat</h2>
 
         <div className="flex flex-col gap-2">
-          <p className="text-caption text-base-content/70">What can this chat draw on?</p>
+          <p className="text-caption text-base-content/70">What is this chat about?</p>
           <button
             onClick={() => setSubjectId(null)}
             className={`text-body flex items-center justify-between rounded-field border px-3 py-2 text-left transition-colors ${
@@ -63,7 +63,7 @@ export function NewChatModal({ open, onClose }: { open: boolean; onClose: () => 
                 : "border-base-300 hover:bg-base-200"
             }`}
           >
-            General — no library grounding
+            Anything, without using my files
             {subjectId === null && <Check size={16} className="text-primary" />}
           </button>
           {subjects?.map((s) => (
@@ -88,7 +88,7 @@ export function NewChatModal({ open, onClose }: { open: boolean; onClose: () => 
         {subjectId && (
           <div className="flex flex-col gap-2">
             <p className="text-caption text-base-content/70">
-              Narrow to specific sources (optional — leave empty for all materials in this subject)
+              Use only some of your files (optional)
             </p>
             {sources?.length === 0 && (
               <p className="text-caption text-base-content/70">No sources in this subject yet.</p>

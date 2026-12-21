@@ -170,6 +170,9 @@ class TurnRead(BaseModel):
     created_at: datetime
 
 
+Door = Literal["problem", "explain", "quiz", "teach_back"]
+
+
 class ChatTurnRequest(BaseModel):
     # A maximum as well as a minimum: an unbounded message is a paid call whose size the
     # learner chooses. Rejected here, before the turn reaches a provider. The bound is a
@@ -197,6 +200,10 @@ class ChatTurnRequest(BaseModel):
     # turn again rather than a second turn asking the same thing (S51). Optional: a turn sent
     # without one is unconstrained, exactly as before this existed.
     client_turn_id: uuid.UUID | None = None
+    # How the learner chose to begin (W9): they know what they want, so the goal gate is
+    # skipped. "quiz" and "teach_back" put a graded question on the table; "problem" and
+    # "explain" put none. A chat turn only, and only where no question is already open.
+    door: Door | None = None
 
 
 class StartingPointSubmit(BaseModel):

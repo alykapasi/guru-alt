@@ -628,7 +628,7 @@ async def where_it_stands(
     session: AsyncSession, learner_id: uuid.UUID, kc_ids: Sequence[uuid.UUID]
 ) -> dict[uuid.UUID, Stand]:
     """Each component's state with its one-line reason (W9). Read before and after an answer, it
-    says what the answer changed; the same rule the progress map reads."""
+    says what the answer changed; the same rule the progress map uses."""
     now = datetime.now(UTC)
     standings = await kc_standings(session, learner_id, kc_ids, now=now)
     evidence = await kc_evidence(session, learner_id, kc_ids)

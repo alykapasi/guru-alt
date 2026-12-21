@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Navigate, useParams } from "react-router-dom";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Navigate, useParams, useSearchParams } from "react-router-dom";
 import { useChatConversation } from "../hooks/useChatConversation";
 import { useArchive, usePracticeAction } from "../api/hooks";
 import { MessageList } from "../components/chat/MessageList";
@@ -7,7 +7,9 @@ import { Composer } from "../components/chat/Composer";
 import { CitationPane } from "../components/chat/CitationPane";
 import { PracticeControls } from "../components/chat/PracticeControls";
 import { PracticePausedStrip } from "../components/chat/PracticePausedStrip";
-import type { Citation } from "../api/sse";
+import type { Citation, Door } from "../api/sse";
+import { Doors } from "../components/chat/Doors";
+import { asDoor, DOOR_OPENERS, DOOR_PROMPTS } from "../components/chat/doorCopy";
 import { TurnError } from "../components/chat/TurnError";
 import { SidePanel } from "../components/layout/SidePanel";
 import { LiveAnnouncer } from "../components/LiveAnnouncer";
@@ -37,6 +39,24 @@ export function Chat() {
   const practiceAction = usePracticeAction(conversationId);
   const unarchive = useArchive("conversation");
   const practiceBusy = practiceAction.isPending || !!pending;
+  // A chat with nothing in it offers ways to begin (W9). Today can have chosen one already.
+  const [params] = useSearchParams();
+  const [door, setDoor] = useState<Door | null>(() => asDoor(params.get("door")));
+  const empty = !isLoadingMessages && messages.length === 0 && !pending;
+  const begun = useRef(false);
+  const begin = useCallback(
+    (chosen: Door) => {
+      setDoor(chosen);
+      const opening = DOOR_OPENERS[chosen];
+      if (opening) void send(opening, { mode: "chat", door: chosen });
+    },
+    [send],
+  );
+  useEffect(() => {
+    if (!empty || !door || !conversation || begun.current) return;
+    begun.current = true;
+    begin(door);
+  }, [empty, door, conversation, begin]);
   const [citation, setCitation] = useState<Citation | null>(null);
   const announcement = useTurnAnnouncement(!!pending, error);
 
@@ -67,6 +87,20 @@ export function Chat() {
         {isLoadingMessages ? (
           <div className="flex flex-1 items-center justify-center">
             <p className="text-caption text-base-content/70">Loading conversation…</p>
+          </div>
+        ) : empty && !error && !conversation?.archived_at ? (
+          <div className="flex min-h-0 flex-1 flex-col justify-end overflow-y-auto px-4 py-8 sm:px-6">
+            <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
+              <h1 className="text-h1">Where shall we start?</h1>
+              <Doors
+                chosen={door}
+                marked={!!conversation?.subject_id}
+                onPick={(d) => {
+                  begun.current = true;
+                  begin(d);
+                }}
+              />
+            </div>
           </div>
         ) : (
           <MessageList
@@ -116,10 +150,14 @@ export function Chat() {
               awaitingReply && <PracticeControls onSkip={handleSkip} disabled={practiceBusy} />
             )}
             <Composer
+              focus={empty && door !== null}
+              placeholder={(empty && door && DOOR_PROMPTS[door]) || undefined}
               disabled={!!pending}
               streaming={!!pending}
               onStop={stop}
-              onSend={(content, mode) => send(content, { mode })}
+              onSend={(content, mode) =>
+                send(content, { mode, door: (empty && mode === "chat" && door) || undefined })
+              }
             />
           </>
         )}
