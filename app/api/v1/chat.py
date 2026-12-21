@@ -28,7 +28,14 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import CurrentLearner, EngineDep, LLMClientDep, SessionDep, SettingsDep
+from app.api.deps import (
+    BlobStoreDep,
+    CurrentLearner,
+    EngineDep,
+    LLMClientDep,
+    SessionDep,
+    SettingsDep,
+)
 from app.core.config import get_settings
 from app.learning.conversation_evidence import TurnIntent
 from app.learning.rubric_grading import RubricGradingError
@@ -61,6 +68,7 @@ from app.services import workflow as workflow_svc
 from app.services.assessment import item_to_read
 from app.services.turn_common import TurnEvent, add_message, error_frame
 from app.services.turn_control import Interrupted
+from app.storage.base import BlobStore
 
 log = structlog.get_logger(__name__)
 
@@ -377,7 +385,7 @@ async def _choose_flow(
     tutor, ungated and ungraded — the question is held, not resumed. Otherwise the message
     passes the intent gate first: a deferral pauses practice and is answered by the tutor, a
     withdrawal skips the question (no evidence), and only an attempt resumes the graph to be
-    graded. A flashcard rating skips the gate: it can only be an answer. A pause whose
+    graded. A rating or photos skip the gate: they can only be an answer. A pause whose
     checkpoint has gone (stale or lost) is released, and the turn is ordinary chat.
     """
     paused_item = await workflow_svc.paused_item_id(
@@ -407,7 +415,7 @@ async def _choose_flow(
         if conversation.phase == ConversationPhase.PRACTICE_PAUSED:
             # This includes a request carrying a rating: while paused a rating is not an answer.
             return _paused_tutor(paused_item)
-        if data.rating is None:
+        if data.rating is None and not data.photo_ids:
             intent = await practice_svc.classify_paused_message(
                 session,
                 llm,
@@ -416,7 +424,11 @@ async def _choose_flow(
                 item_id=paused_item,
                 content=data.content,
             )
-            if intent is TurnIntent.DEFERRAL:
+            if intent is TurnIntent.DEFERRAL or (
+                intent is TurnIntent.ATTEMPT
+                # A task to do (W8) is answered with a photo or a rating, never in words.
+                and await practice_svc.is_performance(session, paused_item)
+            ):
                 conversation.phase = ConversationPhase.PRACTICE_PAUSED
                 conversation.active_item_id = paused_item
                 await session.commit()
@@ -461,6 +473,7 @@ def _build_stream(
     data: ChatTurnRequest,
     choice: FlowChoice,
     history: Sequence[Message],
+    blobs: BlobStore,
 ) -> AsyncIterator[Any]:
     """The chosen flow's (not yet started) stream.
 
@@ -492,6 +505,8 @@ def _build_stream(
             conversation=conversation,
             user_content=data.content,
             rating=data.rating,
+            photo_ids=data.photo_ids,
+            blobs=blobs,
             max_tokens=settings.chat_max_tokens,
             max_rounds=settings.workflow_max_rounds,
             resume=choice.resume,
@@ -671,6 +686,7 @@ async def send_message(
     learner: CurrentLearner,
     llm: LLMClientDep,
     db_engine: EngineDep,
+    blobstore: BlobStoreDep,
 ) -> StreamingResponse:
     """Persist the user turn, then stream the tutor's reply as Server-Sent Events.
 
@@ -738,6 +754,7 @@ async def send_message(
             data=data,
             choice=choice,
             history=history,
+            blobs=blobstore,
         )
         # A plain id, not ``turn.id`` read later: a Stop rolls the session back, which expires
         # every loaded object, and reading one afterwards is a lazy load outside async context.

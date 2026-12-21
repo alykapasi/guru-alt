@@ -19,6 +19,7 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.learning.modality import parse_criteria, parse_modality
 from app.models.assessment import AssessmentVisibility, Item, ItemKC, ItemOrigin, Rubric
 from app.models.knowledge import KC, KCEdge, Subject, Topic
 from app.models.learner import Learner
@@ -99,6 +100,8 @@ async def snapshot_of(session: AsyncSession, subject: Subject, author: Learner) 
                 "slug": kc.slug,
                 "name": kc.name,
                 "description": kc.description,
+                "evidence": kc.evidence,
+                "criteria": kc.criteria,
             }
             for kc in kcs
         ],
@@ -346,6 +349,9 @@ async def approve(
             name=entry["name"],
             description=entry.get("description"),
             concept_id=concept.id if concept else None,
+            # Absent from a snapshot taken before W8, when every component was written.
+            evidence=parse_modality(entry.get("evidence")),
+            criteria=parse_criteria(entry.get("criteria")) or None,
         )
         session.add(kc)
         kcs[entry["id"]] = kc

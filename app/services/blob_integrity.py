@@ -21,15 +21,16 @@ from __future__ import annotations
 import uuid
 
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import literal, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.attempt_photo import AttemptPhoto
 from app.models.source import Source
 from app.storage.base import BlobStore
 
 
 class MissingBlob(BaseModel):
-    """A source whose bytes are not in the store."""
+    """A source, or an attempt photo (W8), whose bytes are not in the store."""
 
     source_id: uuid.UUID
     learner_id: uuid.UUID | None
@@ -80,14 +81,29 @@ async def check(
     walk at the first bad key, so the one command whose whole job is to produce a verdict
     produces none, and produces none again on the next run.
     """
-    statement = select(Source).where(Source.blob_key.is_not(None)).order_by(Source.created_at)
+    statement = union_all(
+        select(
+            Source.id,
+            Source.learner_id,
+            Source.origin.label("origin"),
+            Source.blob_key,
+            Source.created_at,
+        ).where(Source.blob_key.is_not(None)),
+        select(
+            AttemptPhoto.id,
+            AttemptPhoto.learner_id,
+            literal("attempt photo"),
+            AttemptPhoto.blob_key,
+            AttemptPhoto.created_at,
+        ).where(AttemptPhoto.blob_key.is_not(None)),
+    ).order_by("created_at")
     if limit is not None:
         statement = statement.limit(limit)
 
     missing: list[MissingBlob] = []
     unreadable: list[UnreadableBlob] = []
     checked = 0
-    for source in (await session.scalars(statement)).all():
+    for source in (await session.execute(statement)).all():
         key = source.blob_key
         if not key:
             continue

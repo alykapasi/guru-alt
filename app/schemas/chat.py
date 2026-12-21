@@ -7,6 +7,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, computed_field, model_validator
 
 from app.learning.lesson_blocks import LessonBlock
+from app.learning.photo_grading import MAX_PHOTOS, Criterion
 from app.rag import coverage as coverage_rules
 from app.rag.coverage import Coverage
 from app.schemas.assessment import ItemRead
@@ -93,6 +94,12 @@ class CheckResultRead(BaseModel):
     score: float
     correct: bool
     components: list[CheckComponentRead]
+    # What a photo showed, criterion by criterion (W8). Empty for every other kind of answer.
+    criteria: list[Criterion] = []
+    # False when the photo did not show enough to mark: nothing was recorded either way.
+    recorded: bool = True
+    # The learner's own word for how it went. It never counts as shown.
+    self_reported: bool = False
 
 
 class MessageRead(BaseModel):
@@ -165,6 +172,9 @@ class ChatTurnRequest(BaseModel):
     # following `satisfied` above: a structured reply to a structured question, not prose the
     # server has to parse. Ignored unless the paused workflow is holding a flashcard.
     rating: int | None = Field(default=None, ge=1, le=4)
+    # The photos that answer a hands-on task (W8), already uploaded. Ignored unless the paused
+    # workflow is holding one. A ``rating`` instead is the learner's own word for how it went.
+    photo_ids: list[uuid.UUID] | None = Field(default=None, min_length=1, max_length=MAX_PHOTOS)
     # "agentic" is a one-off tool-using action for this turn only — it bypasses the
     # refinement gate regardless of the conversation's goal/gate state. "workflow" starts (or,
     # if already sent, is overridden by) the guided-practice workflow, which likewise

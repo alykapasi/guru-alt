@@ -41,11 +41,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.learning import difficulty, item_generation, mastery, transfer
 from app.learning.mastery import ReviewItem
+from app.learning.modality import Modality, criteria_of, parse_modality
 from app.learning.tracer import Estimate
 from app.llm import LLMClient
 from app.llm.attribution import metered
 from app.models.assessment import Item, ItemType
 from app.models.knowledge import KC
+from app.schemas.assessment import ItemCreate, ItemKCRef
 from app.services import assessment as assessment_svc
 from app.services import lesson_plan as lesson_plan_svc
 from app.services.lesson_plan import PlanGroundingContext
@@ -97,9 +99,14 @@ async def item_for_kc(
     ``default_type`` item. See ``_fresh_or_generate`` for why exhaustion triggers generation
     rather than only emptiness (S14).
 
+    A component shown by doing (W8) has one kind of question, a task to do, whatever type was
+    preferred: a written answer about it is not evidence of it.
+
     ``default_type`` is a parameter rather than a constant so the choice is made by whoever
     knows what the item is for; see ``DEFAULT_GENERATED_TYPE`` for why the default is open.
     """
+    if is_performed(kc):
+        return await performance_item_for_kc(session, learner_id=learner_id, kc=kc)
     if preferred_type is not None:
         item = await _fresh_or_generate(
             session,
@@ -134,7 +141,10 @@ async def probe_item_for_kc(
     session: AsyncSession, llm: LLMClient, *, learner_id: uuid.UUID, kc: KC
 ) -> Item | None:
     """A written question for the starting probe (W7), at the difficulty that says most: one
-    the learner is as likely to miss as to pass, where practice aims for one they will pass."""
+    the learner is as likely to miss as to pass, where practice aims for one they will pass.
+    None for a component shown by doing (W8): nobody poaches an egg to find out where to start."""
+    if is_performed(kc):
+        return None
     standing = (await mastery.kc_standings(session, learner_id, [kc.id]))[kc.id]
     return await _fresh_or_generate(
         session,
@@ -146,6 +156,60 @@ async def probe_item_for_kc(
             standing.combined, success_rate=difficulty.INFORMATIVE_SUCCESS_RATE
         ),
     )
+
+
+def is_performed(kc: KC) -> bool:
+    """Whether the component is shown by doing it, not by answering (W8)."""
+    return parse_modality(kc.evidence) is not Modality.WRITTEN
+
+
+async def performance_item_for_kc(
+    session: AsyncSession, *, learner_id: uuid.UUID, kc: KC, again: bool = False
+) -> Item:
+    """The task for a component shown by doing (W8): one waiting to be done, else a new one.
+
+    Made from the component, with no model call, because what a good result looks like was
+    settled when the component was. Each attempt gets its own item: doing it again is another
+    demonstration, unlike being asked the same question. ``again`` is a later check that it
+    stuck, which asks for it unaided and somewhere new where that is possible.
+    """
+    modality = parse_modality(kc.evidence)
+    waiting = await assessment_svc.find_item_for_kc(
+        session, kc.id, learner_id=learner_id, item_type=ItemType.PERFORMANCE, unseen_only=True
+    )
+    if waiting is not None:
+        return waiting
+    stem = f"Do this for real: **{kc.name}**"
+    if kc.description:
+        stem += f"\n\n{kc.description}"
+    if again:
+        stem += (
+            "\n\nDo it without looking anything up, and somewhere new or with different "
+            "equipment if you can."
+        )
+    return await assessment_svc.create_item(
+        session,
+        ItemCreate(
+            item_type=ItemType.PERFORMANCE,
+            stem=stem,
+            kcs=[ItemKCRef(kc_id=kc.id)],
+            answer_key={
+                "shown_by": modality.value,
+                "criteria": criteria_of(kc.name, kc.criteria),
+            },
+        ),
+        owner_learner_id=learner_id,
+    )
+
+
+async def check_item_for_kc(
+    session: AsyncSession, llm: LLMClient, *, learner_id: uuid.UUID, kc: KC, again: bool = False
+) -> Item | None:
+    """What shows whether the learner can do ``kc``: the task itself for one shown by doing
+    (W8), else a written question."""
+    if is_performed(kc):
+        return await performance_item_for_kc(session, learner_id=learner_id, kc=kc, again=again)
+    return await short_answer_item_for_kc(session, llm, learner_id=learner_id, kc=kc)
 
 
 async def short_answer_item_for_kc(
@@ -280,6 +344,10 @@ async def next_item(
     kc = await session.get(KC, context.kc_id)
     if kc is None:
         return None
+    if is_performed(kc):
+        return await performance_item_for_kc(
+            session, learner_id=learner_id, kc=kc, again=context.retention_check
+        )
     if context.transfer_check:
         return await transfer_item_for_kc(session, llm, learner_id=learner_id, kc=kc)
     return await item_for_kc(
@@ -371,8 +439,8 @@ async def due_review_items(
                 elif review.kind == "retention_check":
                     # An unseen written question: a self-rating can never be the unaided
                     # demonstration a retention check exists to get (S14).
-                    item = await short_answer_item_for_kc(
-                        session, llm, learner_id=learner_id, kc=kc
+                    item = await check_item_for_kc(
+                        session, llm, learner_id=learner_id, kc=kc, again=True
                     )
                 else:
                     item = await item_for_kc(

@@ -141,6 +141,9 @@ class GradeRead(BaseModel):
     # An offer to check a prerequisite this failure may be down to (W3/W4). None after a pass,
     # a self-rating, or when nothing upstream is left to suspect.
     probe: ProbeOfferRead | None = None
+    # False when a photo did not show enough to mark (W8): nothing was recorded either way, and
+    # ``detail.criteria`` says what to show in the next one.
+    recorded: bool = True
     # Set when the question was part of a test-out (W5).
     test_out: TestOutRead | None = None
 
@@ -165,6 +168,17 @@ class ReviewItemRead(BaseModel):
     """``retention_check`` — a delayed independent check of retention (S14): an unseen written
     question, answered without help."""
     item: ItemRead | None = None
+
+
+class AttemptPhotoRead(BaseModel):
+    """A photo sent as the answer to a hands-on task (W8)."""
+
+    id: uuid.UUID
+    item_id: uuid.UUID | None
+    # Whether it has been marked. A marked photo cannot be sent again.
+    marked: bool
+    created_at: datetime
+    file_path: str
 
 
 class ProbeDecisionSubmit(BaseModel):

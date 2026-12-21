@@ -2,6 +2,8 @@ import { useState } from "react";
 import type { CheckResult } from "../api/sse";
 
 export function gradeAnnouncement(result: CheckResult): string {
+  if (result.self_reported) return "Noted, and not counted as shown";
+  if (result.recorded === false) return "Not marked: the photo didn't show enough";
   const pct = Math.round(result.score * 100);
   return result.correct
     ? `Marked correct, scored ${pct}%`

@@ -397,6 +397,24 @@ The bars for `curiosity` and `safety`, and the safety counts, are uncalibrated.
 - **Next component.** `lesson_plan.next_component` is pure and runs only when the component under way
   has closed, or when where to start has just been settled.
 
+### 7.4c Skills shown by doing them (W8, V24)
+
+- **What can show a component** is `kcs.evidence` and `kcs.criteria`. `app/learning/modality.py` holds
+  each form's grader quality; a form missing from `QUALITY` has no grader. Raise a value only from
+  measured agreement with labelled photos.
+- **One gate.** `mastery.record_observation` turns an answer into a self-report when its form is not
+  the component's, so no caller can record a description of a skill as evidence of it.
+  `mastery_policy.certifiable` decides whether any amount of evidence may be called mastery.
+- **The task** is an item of type `performance`, made from the component with no model call. Its
+  answer is `{"photo_ids": [...]}` or, for the learner's own word, `{"rating": 1-4}`. Every way of
+  picking a question routes through `session_runner.is_performed`; probes, test-outs and chat checks
+  leave these components alone.
+- **Marking.** `app/learning/photo_grading.py` calls the `VISION` role once per attempt. A result with
+  `recorded` false wrote nothing and used up no round. `grading_snapshots` keeps the criteria and
+  prompt; `poe regrade` and the evaluation areas skip photo grades, since neither reads pictures.
+- **Photos** are `attempt_photos` rows (`app/services/attempt_photos.py`), not sources: never
+  searched, quoted or shared. The row outlives the picture, so a deleted photo cannot count twice.
+
 ### 7.5 Event log = DKT's training set
 
 Every interaction appends an immutable `learning_event`: `(learner_id, kc_ids, item_id, response,

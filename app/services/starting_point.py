@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.learning import mastery
 from app.learning import starting_point as probe
+from app.learning.modality import Modality
 from app.llm import LLMClient
 from app.llm.attribution import metered
 from app.llm.types import ChatRole
@@ -158,11 +159,14 @@ async def _next(
     graph = probe.Graph(order, [(e.prereq_kc_id, e.kc_id) for e in edges])
     answers = [probe.Answer(q.kc_id, q.outcome == "passed") for q in run]
     ready = [k for k, s in standings.items() if s.ready]
+    # Shown by doing them (W8): never asked about, and never passed over on a written answer.
+    skills = {k for k, s in standings.items() if s.modality is not Modality.WRITTEN}
     kc_id = probe.next_question(
         graph,
         answers,
         ready=ready,
         likely=[k for k, s in standings.items() if s.combined.conservative >= s.policy.bar],
+        skills=skills,
     )
     if kc_id is None and not run:
         return Asked()  # nothing leads up to the goal, so there is nothing to find out
@@ -184,7 +188,8 @@ async def _next(
         learner_id,
         conversation,
         probe.Result(
-            placed=found.known - set(ready), test_out=graph.goals if all_known else frozenset()
+            placed=found.known - set(ready) - skills,
+            test_out=graph.goals - skills if all_known else frozenset(),
         ),
     )
     return Asked()

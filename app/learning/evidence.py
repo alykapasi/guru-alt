@@ -10,10 +10,11 @@ An attempt becomes an outcome in 0..1 and a weight, and the weight is a product 
   less and shrinks uncertainty less, in either direction (TECHNICAL_DESIGN §7.2, S13).
 * **delay**: a longer gap since the last exposure counts more, full from ``probe_days``.
 * **transfer**: a setting the component was never practised in can count more.
-* **grader**: scaled by how far the grader agrees with labels on that item type. 1.0 until
-  that has been measured: no agreement data exists yet. Halved again when nothing but the
-  model's own knowledge stands behind the component (W6): it wrote the question and the
-  answer it is marking against.
+* **grader**: how far the grader can be trusted, which is the weakest of three things: its
+  agreement with labels on that item type (1.0 until measured: no data exists yet), what it
+  can tell from the form the answer took (W8, ``modality.QUALITY``), and whether anything but
+  the model's own knowledge stands behind the component (W6). The weakest and not their
+  product: they are doubts about one judgement, not separate ones.
 * **independence**: a repeat of one item can be discounted flatly, and ``cap_factor`` caps the
   total weight one component can take in one sitting, so cramming cannot buy confidence.
 
@@ -29,6 +30,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from types import MappingProxyType
+
+from app.learning.modality import Modality, quality
 
 
 class Tier(StrEnum):
@@ -91,7 +94,7 @@ class Rules:
     grader_reliability: Mapping[str, float] = field(default_factory=dict)
     """Per item type, the grader's measured agreement. Missing types count 1.0."""
     unsourced_weight: float = 1.0
-    """What the grader factor is scaled by when the component has no source at all (W6)."""
+    """The most the grader factor can be when the component has no source at all (W6)."""
     session_cap: float | None = None
     """The most weight one component can take in one sitting. None is uncapped."""
 
@@ -161,6 +164,7 @@ def weigh(
     probe_days: float | None = None,
     new_setting: bool | None = None,
     unsourced: bool = False,
+    modality: Modality = Modality.WRITTEN,
 ) -> Weight:
     """How much one attempt counts under ``rules``, in (0, ∞), and why.
 
@@ -178,8 +182,11 @@ def weigh(
         "assistance": 1.0 / (1.0 + scaffolds),
         "delay": _delay(rules, gap_days, probe_days),
         "transfer": rules.new_setting_weight if new_setting else 1.0,
-        "grader": (rules.grader_reliability.get(item_type, 1.0) if item_type else 1.0)
-        * (rules.unsourced_weight if unsourced else 1.0),
+        "grader": min(
+            rules.grader_reliability.get(item_type, 1.0) if item_type else 1.0,
+            quality(modality),
+            rules.unsourced_weight if unsourced else 1.0,
+        ),
         "independence": (
             rules.repeat_weight if repeats and not rules.repeats_are_scaffolds else 1.0
         ),

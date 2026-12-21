@@ -121,7 +121,7 @@ async def plan(
         first = events[0]
         grading = first.payload.get("grading")
         response = first.payload.get("response")
-        if not grading or response is None or grading.get("grader") == "self":
+        if not grading or response is None or grading.get("grader") in ("self", "photo"):
             not_regradable += 1
             continue
         wanted = [h for h in (grading["item"], grading.get("rubric"), grading.get("prompt")) if h]

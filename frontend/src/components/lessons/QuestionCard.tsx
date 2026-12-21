@@ -15,7 +15,7 @@ export function QuestionCard({ item, onShow }: { item: ItemEvent | null; onShow:
         )}
       </div>
       <button type="button" className="btn btn-ghost btn-xs shrink-0" onClick={onShow}>
-        Show question
+        {item?.item_type === "performance" ? "Show task" : "Show question"}
       </button>
     </div>
   );

@@ -31,22 +31,27 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent import checkpointing
 from app.agent.state import WorkflowState
 from app.core.db import release_before_model_wait
-from app.learning import feedback, lesson_blocks, mastery
+from app.learning import feedback, lesson_blocks, mastery, photo_grading, skills
 from app.llm.registry import LLMClient
 from app.llm.types import ChatMessage, ChatRole, ModelRole, Usage
-from app.models.assessment import SELF_GRADABLE, ItemType
+from app.models.assessment import SELF_GRADABLE, EvidenceKind, ItemType
 from app.schemas.assessment import AnswerSubmit
 from app.services import assessment as assessment_svc
 from app.services import knowledge as knowledge_svc
 from app.services.turn_common import build_check_result
+from app.storage.base import BlobStore
 
 __all__ = ["WorkflowState", "build_workflow_graph", "workflow_config"]
 
 
-WORKFLOW_GRAPH_VERSION = 1
+WORKFLOW_GRAPH_VERSION = 2
 """Bump when this graph's nodes, edges or state keys change (S17). Every checkpoint is stamped
 with it and one stamped otherwise is dropped on resume; ``tests/test_graph_versions.py`` pins
 the shape so a change without a bump fails."""
+
+
+def _over(state: WorkflowState) -> bool:
+    return bool(state["correct"] or state.get("reported") or state["rounds"] >= state["max_rounds"])
 
 
 def workflow_config(thread_id: str) -> RunnableConfig:
@@ -62,6 +67,7 @@ def build_workflow_graph(
     *,
     learner_id: uuid.UUID,
     subject_id: uuid.UUID | None = None,
+    blobs: BlobStore | None = None,
 ) -> CompiledStateGraph[Any, Any, Any, Any]:
     async def _stream(messages: list[ChatMessage], system: str, max_tokens: int) -> dict[str, Any]:
         """Shared body for ``present``/``respond`` — one SMART call, streamed.
@@ -99,6 +105,7 @@ def build_workflow_graph(
             "messages": messages,
             "response_text": response_text,
             "rating": reply.get("rating"),
+            "photo_ids": reply.get("photo_ids"),
             # Help given while this same question was paused for a side discussion (S52) —
             # see `grade` below.
             "scaffolds": int(reply.get("scaffolds", 0)),
@@ -124,7 +131,10 @@ def build_workflow_graph(
         # A flashcard is graded by the learner's own rating, so it needs the rating — not the
         # prose the other item types are graded from. This is the only node that knows the
         # item's type, which is why the branch lives here rather than in the service.
-        if ItemType(item.item_type) in SELF_GRADABLE:
+        doing = ItemType(item.item_type) is ItemType.PERFORMANCE
+        if doing and state.get("photo_ids"):
+            response = {"photo_ids": state["photo_ids"]}
+        elif doing or ItemType(item.item_type) in SELF_GRADABLE:
             if state.get("rating") is None:
                 # No rating means the learner replied in prose to a card that asks for one.
                 # Re-ask rather than guess: inventing a rating would write self-reported
@@ -153,6 +163,7 @@ def build_workflow_graph(
                 attempt_id=uuid.UUID(raw) if (raw := state.get("attempt_id")) else None,
             ),
             llm=llm,
+            blobs=blobs,
             # Guided practice usually shows a worked example before posing the problem, so even
             # a first-round answer came straight after being taught — except a check-first step
             # (S24), which poses the problem cold to confirm a provisional component rather than
@@ -161,7 +172,9 @@ def build_workflow_graph(
             taught_first=state.get("taught_first", True),
         )
         kcs = await knowledge_svc.get_kcs(session, kc_ids)
+        reported = doing and result.evidence_kind is EvidenceKind.SELF_REPORTED
         return {
+            "reported": reported,
             "score": result.score,
             "correct": result.correct,
             # Dumped to plain JSON: this rides the checkpointer (S17), same
@@ -178,14 +191,21 @@ def build_workflow_graph(
             # through the same module (S09). Guided practice is where most attempts happen, and
             # it was told only a number — so the surface the learner spends most of their time
             # on made the least of the evidence the grader produced.
-            "diagnosis_note": feedback.teaching_note(
+            "diagnosis_note": skills.SELF_REPORT_NOTE
+            if reported
+            else skills.feedback_note(
+                photo_grading.criteria_in(result.detail), recorded=result.recorded
+            )
+            if doing
+            else feedback.teaching_note(
                 result,
                 {kc.id: kc.name for kc in kcs},
                 opening="The learner has just attempted that practice question.",
                 closing="",
                 prior_kinds=prior_kinds,
             ).strip(),
-            "rounds": state["rounds"] + 1,
+            # A photo that could not be marked was not an attempt (W8), so it uses up no round.
+            "rounds": state["rounds"] + int(result.recorded),
         }
 
     async def respond(state: WorkflowState) -> dict[str, Any]:
@@ -197,7 +217,7 @@ def build_workflow_graph(
         note = state.get("diagnosis_note") or (
             f"The learner's last attempt scored {state['score']:.2f} ({outcome})."
         )
-        continuing = not (state["correct"] or state["rounds"] >= state["max_rounds"])
+        continuing = not _over(state)
         instruction = (
             "Give brief, encouraging feedback on the attempt above, referencing what they got "
             "right or wrong."
@@ -209,6 +229,9 @@ def build_workflow_graph(
             )
         else:
             instruction += " Then wrap up warmly."
+        if state.get("check_result", {}).get("recorded") is False:
+            # Not an attempt to give feedback on: the note above says what to ask for (W8).
+            instruction = "Keep it to two or three sentences."
         system = f"{state['system']}\n\n{note} {instruction}"
         return await _stream(state["messages"], system, state["max_tokens"])
 
@@ -220,7 +243,7 @@ def build_workflow_graph(
         return "respond"
 
     def route_after_respond(state: WorkflowState) -> str:
-        if state["correct"] or state["rounds"] >= state["max_rounds"]:
+        if _over(state):
             return "end"
         return "await_response"
 

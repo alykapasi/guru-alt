@@ -1,4 +1,12 @@
-import { CircleCheck, CircleDot, TrendingDown, TrendingUp } from "lucide-react";
+import {
+  Check,
+  CircleCheck,
+  CircleDot,
+  CircleHelp,
+  TrendingDown,
+  TrendingUp,
+  X,
+} from "lucide-react";
 import type { CheckComponent, CheckResult } from "../../api/sse";
 import { expectedScorePercent, masteryQualifier } from "../../lib/mastery";
 
@@ -71,7 +79,47 @@ function Movement({ component }: { component: CheckComponent }) {
   );
 }
 
+type Criterion = NonNullable<CheckResult["criteria"]>[number];
+
+const VERDICT = {
+  met: { label: "Met", icon: Check, tone: "text-success" },
+  not_met: { label: "Not yet", icon: X, tone: "text-warning" },
+  unclear: { label: "Couldn't tell", icon: CircleHelp, tone: "text-base-content/70" },
+} as const;
+
+/** What the photo showed (W8), one line for each thing that was checked. */
+function Criteria({ criteria }: { criteria: Criterion[] }) {
+  return (
+    <ul aria-label="What the photo showed" className="flex flex-col gap-2">
+      {criteria.map((c) => {
+        const { label, icon: Icon, tone } = VERDICT[c.verdict];
+        return (
+          <li key={c.criterion} className="flex items-start gap-2">
+            <Icon size={16} className={`mt-1 shrink-0 ${tone}`} aria-hidden />
+            <div>
+              <p className="text-body">
+                {c.criterion} <span className={`text-caption ${tone}`}>{label}</span>
+              </p>
+              {c.note && <p className="text-caption text-base-content/70">{c.note}</p>}
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function headline(result: CheckResult): string {
+  if (result.self_reported) return "You said how it went";
+  if (result.recorded === false) return "Not marked: the photo didn't show enough";
+  return result.correct ? "Marked correct" : "Marked — not quite yet";
+}
+
 export function CheckResultCard({ result }: { result: CheckResult }) {
+  const criteria = result.criteria ?? [];
+  // Neither the learner's word nor a photo that hid something moved anything, so there is no
+  // score and no movement to show (W8).
+  const marked = !result.self_reported && result.recorded !== false;
   return (
     <section
       aria-label="How your answer was graded"
@@ -80,48 +128,57 @@ export function CheckResultCard({ result }: { result: CheckResult }) {
       <div className="flex items-center gap-2">
         <CircleCheck
           size={16}
-          className={result.correct ? "text-success" : "text-base-content/70"}
+          className={marked && result.correct ? "text-success" : "text-base-content/70"}
           aria-hidden
         />
-        <p className="text-body text-base-content/90">
-          {result.correct ? "Marked correct" : "Marked — not quite yet"}
-        </p>
-        <span className="text-caption text-base-content/70 ml-auto">
-          scored {Math.round(result.score * 100)}%
-        </span>
+        <p className="text-body text-base-content/90">{headline(result)}</p>
+        {marked && (
+          <span className="text-caption text-base-content/70 ml-auto">
+            {criteria.length > 0
+              ? `${criteria.filter((c) => c.verdict === "met").length} of ${criteria.length} met`
+              : `scored ${Math.round(result.score * 100)}%`}
+          </span>
+        )}
       </div>
 
-      <ul className="flex flex-col gap-2">
-        {result.components.map((component) => (
-          <li key={component.kc_id} className="flex flex-col gap-1">
-            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-              <span className="text-caption text-base-content/80">{component.kc_name}</span>
-              {component.score !== null && (
+      {criteria.length > 0 && <Criteria criteria={criteria} />}
+
+      {marked && (
+        <ul className="flex flex-col gap-2">
+          {result.components.map((component) => (
+            <li key={component.kc_id} className="flex flex-col gap-1">
+              <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                <span className="text-caption text-base-content/80">{component.kc_name}</span>
+                {component.score !== null && (
+                  <span className="text-caption text-base-content/70">
+                    {Math.round(component.score * 100)}% on this part
+                  </span>
+                )}
+                <Movement component={component} />
                 <span className="text-caption text-base-content/70">
-                  {Math.round(component.score * 100)}% on this part
+                  {masteryQualifier(component.uncertainty)}
                 </span>
+              </div>
+              {component.failure_kind && (
+                <p className="text-caption text-base-content/70 flex flex-wrap items-baseline gap-x-2">
+                  <span>
+                    {FAILURE_COPY[component.failure_kind] ?? "Worth another look"}
+                    {component.failure_detail ? ` — ${component.failure_detail}` : ""}
+                  </span>
+                  {component.recurrence !== null && <Recurrence times={component.recurrence} />}
+                </p>
               )}
-              <Movement component={component} />
-              <span className="text-caption text-base-content/70">
-                {masteryQualifier(component.uncertainty)}
-              </span>
-            </div>
-            {component.failure_kind && (
-              <p className="text-caption text-base-content/70 flex flex-wrap items-baseline gap-x-2">
-                <span>
-                  {FAILURE_COPY[component.failure_kind] ?? "Worth another look"}
-                  {component.failure_detail ? ` — ${component.failure_detail}` : ""}
-                </span>
-                {component.recurrence !== null && <Recurrence times={component.recurrence} />}
-              </p>
-            )}
-          </li>
-        ))}
-      </ul>
+            </li>
+          ))}
+        </ul>
+      )}
 
       <p className="text-caption text-base-content/70">
-        Percentages are your expected score on a question of average difficulty, not how much of the
-        topic you know.
+        {result.self_reported
+          ? "Kept, and used to decide when this comes back. It doesn't count as shown."
+          : marked
+            ? "Percentages are your expected score on a question of average difficulty, not how much of the topic you know."
+            : "Nothing was counted either way. Add a photo of the same attempt that shows the rest."}
       </p>
     </section>
   );

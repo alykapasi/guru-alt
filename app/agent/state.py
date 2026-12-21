@@ -77,6 +77,11 @@ class WorkflowState(TypedDict):
     # because it is genuinely absent on every non-flashcard round and on checkpoints written
     # before this field existed.
     rating: NotRequired[int | None]
+    # The photos answering a hands-on task this round (W8), as id strings.
+    photo_ids: NotRequired[list[str] | None]
+    # Set by ``grade`` when the learner only told Guru how a task went (W8): the round is over,
+    # because there is nothing to mark and so nothing to try again.
+    reported: NotRequired[bool]
     # Set by ``grade`` when a flashcard round arrived without a rating: it graded nothing and
     # the graph must ask again rather than invent one. Read only by the router that runs
     # immediately after, and cleared by ``await_response`` when the next reply supersedes it.

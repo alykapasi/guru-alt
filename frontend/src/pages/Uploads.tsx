@@ -3,6 +3,7 @@ import { useAllSources, useArchivedSources, useSubjects } from "../api/hooks";
 import { SubjectPicker } from "../components/SubjectPicker";
 import { SourceList } from "../components/uploads/SourceList";
 import { UploadForm } from "../components/uploads/UploadForm";
+import { AttemptPhotos } from "../components/uploads/AttemptPhotos";
 import { LoadMore } from "../components/LoadMore";
 
 export function Uploads() {
@@ -58,6 +59,7 @@ export function Uploads() {
           </details>
         )}
       </div>
+      <AttemptPhotos />
     </div>
   );
 }

@@ -40,7 +40,7 @@ from app.services import checkpoints, learner_context
 from app.services.assessment import item_to_read
 from app.services.grounding import format_grounding
 from app.services.reply_format import with_reply_format
-from app.services.session_runner import short_answer_item_for_kc, transfer_item_for_kc
+from app.services.session_runner import check_item_for_kc, is_performed, transfer_item_for_kc
 from app.services.sourcing import teaching_note
 from app.services.turn_common import (
     TurnEvent,
@@ -48,6 +48,7 @@ from app.services.turn_common import (
     extract_citations,
     refusal_ends_turn,
 )
+from app.storage.base import BlobStore
 
 log = structlog.get_logger(__name__)
 
@@ -70,6 +71,20 @@ TRY_ALONE_SYSTEM_PROMPT = with_reply_format(
     "this time let them try without a worked example. Pose the practice problem below for them "
     "to attempt in their own words — do not invent a different problem, since their answer is "
     "graded against this one. If they struggle, you will teach it afterwards. Keep it brief."
+)
+
+SKILL_SYSTEM_PROMPT = with_reply_format(
+    "You are Guru, teaching the learner to do something with their own hands or body. Explain "
+    "how to do it step by step, in the order they will do it, with what to watch for at each "
+    "step. Where a lesson would show a worked example, describe one attempt going well. Then "
+    "give them the task below to go and do — do not invent a different one, since their result "
+    "is checked against this one. Keep it focused and conversational."
+)
+
+SKILL_ALONE_SYSTEM_PROMPT = with_reply_format(
+    "You are Guru, asking the learner to do something they have practised before, without help "
+    "this time. Give them the task below to go and do, and do not remind them how: this finds "
+    "out what has stuck. If it goes wrong, you will teach it afterwards. Keep it brief."
 )
 
 DELETED_DETAIL = "this conversation was deleted"
@@ -177,6 +192,8 @@ async def run_workflow_turn(
     conversation: Conversation,
     user_content: str,
     rating: int | None = None,
+    photo_ids: Sequence[uuid.UUID] | None = None,
+    blobs: BlobStore | None = None,
     max_tokens: int,
     max_rounds: int,
     resume: bool,
@@ -194,6 +211,8 @@ async def run_workflow_turn(
     ``rating`` is the learner's flashcard self-rating for this round (1-4), when the client sent
     one. It rides the resume alongside their message rather than being parsed out of it: a
     rating is a choice among four, not a sentence. A fresh start has nothing paused to rate.
+    ``photo_ids`` are the photos that answer a hands-on task (W8), and ride it the same way;
+    ``blobs`` is where the grader reads them from.
 
     ``persist_user`` is False when the caller has already written the learner's message
     and linked it to a durable turn record (S51); the content is still carried into this
@@ -214,7 +233,7 @@ async def run_workflow_turn(
         await session.commit()
 
     graph = build_workflow_graph(
-        llm, session, learner_id=learner_id, subject_id=conversation.subject_id
+        llm, session, learner_id=learner_id, subject_id=conversation.subject_id, blobs=blobs
     )
     config = workflow_config(str(conversation.id))
     run_input: WorkflowState | Command
@@ -231,6 +250,7 @@ async def run_workflow_turn(
             resume={
                 "response_text": user_content,
                 "rating": rating,
+                "photo_ids": [str(i) for i in photo_ids] if photo_ids else None,
                 # Help given while this same question was paused for a side discussion (S52) —
                 # carried into the graph as WorkflowState.scaffolds, which `grade` adds to
                 # `rounds`. Not reset here: it keeps counting toward every attempt on this
@@ -254,10 +274,13 @@ async def run_workflow_turn(
         if kc is None:
             yield TurnEvent(type="error", detail="no active lesson-plan step to practice")
             return
+        performed = is_performed(kc)
         item = (
             await transfer_item_for_kc(session, llm, learner_id=learner_id, kc=kc)
-            if step.transfer_check
-            else await short_answer_item_for_kc(session, llm, learner_id=learner_id, kc=kc)
+            if step.transfer_check and not performed
+            else await check_item_for_kc(
+                session, llm, learner_id=learner_id, kc=kc, again=step.retention_check
+            )
         )
         if item is None:
             yield TurnEvent(
@@ -296,7 +319,9 @@ async def run_workflow_turn(
         )
         cold = checking or alone
         base_prompt = (
-            CHECK_FIRST_SYSTEM_PROMPT
+            (SKILL_ALONE_SYSTEM_PROMPT if cold else SKILL_SYSTEM_PROMPT)
+            if performed
+            else CHECK_FIRST_SYSTEM_PROMPT
             if checking
             else TRY_ALONE_SYSTEM_PROMPT
             if alone
@@ -414,7 +439,13 @@ async def run_workflow_turn(
         )
         return
 
-    detail = "mastered" if snapshot.values["correct"] else "capped"
+    detail = (
+        "reported"
+        if snapshot.values.get("reported")
+        else "mastered"
+        if snapshot.values["correct"]
+        else "capped"
+    )
     yield TurnEvent(
         type="done",
         message_id=str(assistant.id) if assistant is not None else None,

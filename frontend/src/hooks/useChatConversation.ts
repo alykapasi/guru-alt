@@ -12,12 +12,20 @@ export interface PendingTurn {
   toolCalls: string[];
 }
 
+interface TurnOpts {
+  mode: "chat" | "agentic" | "workflow";
+  satisfied?: boolean;
+  rating?: number;
+  /** Uploaded photos that answer a hands-on task (W8). */
+  photoIds?: string[];
+}
+
 /** A turn that ended without the backend recording a reply, kept so it can be tried again
  * with the same identity — the retry regenerates rather than re-asking (S51). */
 interface FailedTurn {
   content: string;
   clientTurnId: string;
-  opts: { mode: "chat" | "agentic" | "workflow"; satisfied?: boolean; rating?: number };
+  opts: TurnOpts;
 }
 
 /** Owns one conversation's persisted history plus the live in-flight turn. Persisted messages
@@ -107,6 +115,7 @@ export function useChatConversation(conversationId: string | undefined) {
         satisfied: turn.opts.satisfied ?? false,
         client_turn_id: turn.clientTurnId,
         rating: turn.opts.rating,
+        photo_ids: turn.opts.photoIds,
       };
       const controller = new AbortController();
       abortRef.current = controller;
@@ -164,6 +173,9 @@ export function useChatConversation(conversationId: string | undefined) {
       // copies of the same paragraph, which is what a learner on a slow connection would see.
       await queryClient.invalidateQueries({ queryKey: ["messages", conversationId] });
       setPending(null);
+      if (turn.opts.photoIds) {
+        await queryClient.invalidateQueries({ queryKey: ["attempt-photos"] });
+      }
       // Always, not only on commit: the turn just recorded the conversation's phase, and a
       // stale cached phase is exactly the bug this replaced. These two change nothing the
       // transcript renders, so they are no longer between the learner and their reply.
@@ -174,10 +186,7 @@ export function useChatConversation(conversationId: string | undefined) {
   );
 
   const send = useCallback(
-    async (
-      content: string,
-      opts: { mode: "chat" | "agentic" | "workflow"; satisfied?: boolean; rating?: number },
-    ) => {
+    async (content: string, opts: TurnOpts) => {
       if (!conversationId || pending) return;
       await run({ content, clientTurnId: crypto.randomUUID(), opts });
     },

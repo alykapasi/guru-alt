@@ -222,6 +222,17 @@ the step it blocked is done. Steps hold component ids as JSON with no foreign ke
 deletes a single component, so no step can be orphaned today. If a delete-component route is
 added, it must prune plan steps.
 
+A `skipped` step can carry `passed_over`: `placed`, `easy` or `reported` (W8: a skill Guru has no
+way to check, which the learner says went well). It reopens when that stops being true.
+
+## Attempt photo (`attempt_photos.blob_key` × `attempt_id`): added with W8
+
+- Waiting (`blob_key` set, `attempt_id` NULL) → marked (`attempt_id` set, once, in the transaction
+  that records the attempt). A photo that could not be marked stays waiting.
+- Either can lose its picture (`blob_key` NULL, `removed_at` set). A removed photo that was never
+  marked returns to waiting if the same picture is sent again; a marked one is refused for good.
+- `blob_key` NULL with `removed_at` NULL should not exist.
+
 ## Learner component state (`learner_kc_state` milestones): sound
 
 - `achieved_at` is set once and never cleared, including when the subject's stakes level rises. Only

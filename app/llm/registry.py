@@ -24,6 +24,7 @@ from app.llm.types import (
     ChatMessage,
     ChatResponse,
     EmbedResult,
+    ImagePart,
     JsonSchema,
     ModelRole,
     SearchResponse,
@@ -99,8 +100,19 @@ def _timed[T: (ChatResponse, EmbedResult, SearchResponse)](result: T, started: f
     )
 
 
+IMAGE_CHARS = 6400
+"""What an image is reserved as, in characters of text: about 1,600 tokens, a full-size photo.
+The provider's own count replaces it once the call returns."""
+
+
 def _chars(system: str | None, messages: Sequence[ChatMessage]) -> int:
-    return len(system or "") + sum(len(text_of(m.content)) for m in messages)
+    images = sum(
+        isinstance(part, ImagePart)
+        for m in messages
+        if not isinstance(m.content, str)
+        for part in m.content
+    )
+    return len(system or "") + sum(len(text_of(m.content)) for m in messages) + images * IMAGE_CHARS
 
 
 class LLMClient:

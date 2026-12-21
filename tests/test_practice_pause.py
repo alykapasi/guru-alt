@@ -510,7 +510,7 @@ async def test_a_flashcard_rating_is_graded_without_asking_the_gate(
     async def _card(*_args: object, **_kwargs: object) -> Item:
         return card
 
-    monkeypatch.setattr("app.services.workflow.short_answer_item_for_kc", _card)
+    monkeypatch.setattr("app.services.workflow.check_item_for_kc", _card)
     _install([FakeTurn(text=PRESENT), FakeTurn(text=RESPOND_2)])
     await api_client.post(
         f"{API}/conversations/{cid}/messages", json={"content": "go", "mode": "workflow"}

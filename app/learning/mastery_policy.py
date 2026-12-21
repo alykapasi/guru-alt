@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from app.core.config import get_settings
+from app.learning.modality import SAFETY_MIN_QUALITY, UNSEEN, Modality, judged, quality
 from app.learning.rollup import KCStatus
 
 
@@ -44,6 +45,30 @@ UNSOURCED_REASON = (
     "You've answered well, but nothing backs this up yet except Guru's own knowledge. It can "
     "count as mastered once a source is found or you add your own."
 )
+
+
+SAFETY_UNSEEN_REASON = (
+    "A photo can't show enough to sign this off safely. Ask a coach or instructor to watch you "
+    "in person."
+)
+
+
+def certifiable(modality: Modality, stakes: Stakes) -> bool:
+    """Whether Guru can say "mastered" of a component shown this way (W8). Never without a
+    grader for it, and a skill that could injure someone needs one that has proved itself."""
+    if stakes is Stakes.SAFETY:
+        return quality(modality) >= SAFETY_MIN_QUALITY
+    return judged(modality)
+
+
+def uncertifiable_reason(modality: Modality) -> str:
+    """Why ``certifiable`` said no, for the learner."""
+    if judged(modality):
+        return SAFETY_UNSEEN_REASON
+    return (
+        f"Guru can't check this yet: it would have to {UNSEEN[modality]}. What you tell it is "
+        "kept, and doesn't count as proof."
+    )
 
 
 @dataclass(frozen=True)

@@ -6,6 +6,7 @@ from app.api.v1 import (
     admin,
     analytics,
     assessment,
+    attempt_photos,
     auth,
     chat,
     concept_links,
@@ -31,6 +32,7 @@ api_router.include_router(auth.router)
 api_router.include_router(knowledge.router)
 api_router.include_router(chat.router)
 api_router.include_router(assessment.router)
+api_router.include_router(attempt_photos.router)
 api_router.include_router(sources.router)
 api_router.include_router(content.router)
 api_router.include_router(placement.router)

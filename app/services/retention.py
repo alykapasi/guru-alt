@@ -33,6 +33,7 @@ from app.agent import checkpointing
 from app.core.config import Settings
 from app.core.identity import IdentityProvider
 from app.models.assessment import Item, Rubric
+from app.models.attempt_photo import AttemptPhoto
 from app.models.auth import AccountAction, AdminAction, Impersonation, Invitation
 from app.models.chat import (
     Conversation,
@@ -167,6 +168,12 @@ RETENTION: tuple[StoreRetention, ...] = (
         "Cascades from the learner. Frozen copies of the items, rubrics and prompts that graded"
         " their answers (S56).",
     ),
+    StoreRetention(
+        "attempt_photos",
+        "deleted",
+        "Cascades from the learner. Photos sent as answers (W8), kept until the learner removes "
+        "them; the pictures are deleted from object storage with the account.",
+    ),
     StoreRetention("lesson_plans", "deleted", "Cascades from the learner."),
     StoreRetention("notes", "deleted", "Cascades from the learner; revisions and renders with it."),
     StoreRetention("note_revisions", "deleted", "Cascades from the note."),
@@ -300,6 +307,11 @@ def file_path(source_id: Any) -> str:
     return f"/api/v1/me/export/sources/{source_id}/file"
 
 
+def photo_path(photo_id: Any) -> str:
+    """Where one attempt photo downloads from (W8)."""
+    return f"/api/v1/attempt-photos/{photo_id}/file"
+
+
 async def export_files(session: AsyncSession, learner_id: uuid.UUID) -> list[Source]:
     """Every source of this learner's with stored bytes, archived ones included."""
     return list(
@@ -345,6 +357,9 @@ async def export_learner(session: AsyncSession, learner_id: uuid.UUID) -> dict[s
     sources = await rows(Source, Source.learner_id == learner_id)
     for entry in sources:
         entry["file_path"] = file_path(entry["id"]) if entry.get("blob_key") else None
+    photos = await rows(AttemptPhoto, AttemptPhoto.learner_id == learner_id)
+    for entry in photos:
+        entry["file_path"] = photo_path(entry["id"]) if entry.get("blob_key") else None
 
     return {
         "learner": _as_dict(learner),
@@ -366,6 +381,7 @@ async def export_learner(session: AsyncSession, learner_id: uuid.UUID) -> dict[s
         "note_renders": await rows(NoteRender, NoteRender.note_id.in_(note_ids)),
         "content_blocks": await rows(ContentBlock, ContentBlock.learner_id == learner_id),
         "sources": sources,
+        "attempt_photos": photos,
         "chunks": await rows(Chunk, Chunk.source_id.in_(source_ids)),
         "authored_items": await rows(
             Item, or_(Item.author_learner_id == learner_id, Item.owner_learner_id == learner_id)
@@ -404,6 +420,13 @@ async def delete_learner(
                 )
             )
         ).all()
+        if key
+    ]
+    photo_keys = [
+        key
+        for key in await session.scalars(
+            select(AttemptPhoto.blob_key).where(AttemptPhoto.learner_id == learner_id)
+        )
         if key
     ]
     source_ids = list(
@@ -469,6 +492,12 @@ async def delete_learner(
                 report.blobs_deleted += 1
             else:
                 report.blobs_retained += 1
+        except Exception:
+            report.blobs_failed.append(key)
+    for key in photo_keys:  # one owner each, so nothing else can be using it (W8)
+        try:
+            await blobstore.delete(key)
+            report.blobs_deleted += 1
         except Exception:
             report.blobs_failed.append(key)
     for source_id in source_ids:

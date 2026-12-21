@@ -12,6 +12,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from app.learning.diagnosis import Diagnosis
+from app.learning.modality import Modality
 from app.models.assessment import AUTO_GRADABLE, EvidenceKind, ItemType
 
 
@@ -32,7 +33,7 @@ class InvalidResponse(ValueError):
     """
 
 
-Grader = Literal["auto", "self", "rubric", "jev"]
+Grader = Literal["auto", "self", "rubric", "jev", "photo"]
 
 
 class GradingProvenance(BaseModel):
@@ -72,6 +73,13 @@ class GradeResult(BaseModel):
     """Judged, or reported by the learner (S56). Defaults to judged because every grading
     path here except ``grade_flashcard`` is one — and because the safe default for a caller
     that forgets is "this was real evidence", not "discard it"."""
+
+    modality: Modality = Modality.WRITTEN
+    """What was judged (W8). A photo of the result is evidence of a component shown that way."""
+
+    recorded: bool = True
+    """False when the grader could not see enough to mark the attempt (W8). Nothing is recorded:
+    no evidence, no review scheduled, and the learner is asked for a clearer photo."""
 
     provenance: GradingProvenance | None = None
     """Set by every grading path (S56). None only for a result rebuilt from the event log."""

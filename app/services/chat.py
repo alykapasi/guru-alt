@@ -422,8 +422,8 @@ async def _pose_check(
     item types stay on the session surface, where the client sends a structured answer.
     """
     kc = await session.get(KC, plan_context.kc_id)
-    if kc is None:
-        return None
+    if kc is None or session_runner_svc.is_performed(kc):
+        return None  # shown by doing it (W8); the reply points to practice instead
     return await session_runner_svc.short_answer_item_for_kc(
         session, llm, learner_id=learner_id, kc=kc
     )
@@ -452,7 +452,12 @@ async def _materialise_declared_check(
     No rubric yet: criteria and a rated difficulty are written on its first real attempt
     (``app.services.check_criteria``, S56), so a question nobody answers costs nothing.
     """
-    kcs = await knowledge_svc.list_kcs_for_subject(session, subject_id)
+    # A component shown by doing it is not one a written question can check (W8).
+    kcs = [
+        kc
+        for kc in await knowledge_svc.list_kcs_for_subject(session, subject_id)
+        if not session_runner_svc.is_performed(kc)
+    ]
     index, _ = prereq_index.index_by_name([(str(kc.id), kc.name) for kc in kcs])
     key = index.get(prereq_index.normalise(declared.component))
     if key is None:

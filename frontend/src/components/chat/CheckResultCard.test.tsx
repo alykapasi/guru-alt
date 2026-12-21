@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { CheckResultCard } from "./CheckResultCard";
 import type { CheckComponent, CheckResult } from "../../api/sse";
 
@@ -169,5 +169,51 @@ describe("a mistake that keeps coming back", () => {
       />,
     );
     expect(screen.getByText(/11th time this has come up/)).toBeInTheDocument();
+  });
+
+  it("goes through a photo one criterion at a time", () => {
+    render(
+      <CheckResultCard
+        result={result({
+          score: 0.5,
+          correct: false,
+          criteria: [
+            { criterion: "The white is set", verdict: "met", note: "No clear parts." },
+            { criterion: "The yolk is runny", verdict: "not_met", note: "It has gone firm." },
+          ],
+        })}
+      />,
+    );
+    const [white, yolk] = within(
+      screen.getByRole("list", { name: "What the photo showed" }),
+    ).getAllByRole("listitem");
+    expect(white).toHaveTextContent("The white is set Met");
+    expect(yolk).toHaveTextContent("The yolk is runny Not yet");
+    expect(yolk).toHaveTextContent("It has gone firm.");
+    expect(screen.getByText("1 of 2 met")).toBeInTheDocument();
+  });
+
+  it("shows no score or movement for a photo that could not be marked", () => {
+    render(
+      <CheckResultCard
+        result={result({
+          score: 0,
+          correct: false,
+          recorded: false,
+          criteria: [{ criterion: "The yolk is runny", verdict: "unclear", note: "Cut it open." }],
+        })}
+      />,
+    );
+    expect(screen.getByText(/didn't show enough/)).toBeInTheDocument();
+    expect(screen.getByText("Couldn't tell")).toBeInTheDocument();
+    expect(screen.getByText(/Nothing was counted either way/)).toBeInTheDocument();
+    expect(screen.queryByText(/%/)).not.toBeInTheDocument();
+  });
+
+  it("never calls the learner's own word correct", () => {
+    render(<CheckResultCard result={result({ score: 1, correct: true, self_reported: true })} />);
+    expect(screen.getByText("You said how it went")).toBeInTheDocument();
+    expect(screen.getByText(/doesn't count as shown/)).toBeInTheDocument();
+    expect(screen.queryByText(/Marked|%/)).not.toBeInTheDocument();
   });
 });

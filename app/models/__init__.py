@@ -5,6 +5,7 @@ autogenerate and by the app). Add new model modules to the imports below.
 """
 
 from app.models.assessment import Item, ItemKC, ItemOrigin, Rubric
+from app.models.attempt_photo import AttemptPhoto
 from app.models.auth import LearnerSession
 from app.models.chat import Conversation, LLMCall, Message
 from app.models.content import ContentBlock, ContentType
@@ -35,6 +36,7 @@ from app.models.source import Chunk, ChunkKC, Source, SourceKind, SourceStatus
 __all__ = [
     "KC",
     "AlertTransition",
+    "AttemptPhoto",
     "Chunk",
     "ChunkKC",
     "ConceptLink",

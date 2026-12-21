@@ -17,8 +17,10 @@ from app.learning.diagnosis import FailureKind
 from app.learning.grading import GradeResult
 from app.learning.lesson_blocks import LessonBlock
 from app.learning.mastery import Estimate
+from app.learning.photo_grading import criteria_in
 from app.llm.meter import CallRefused
 from app.llm.types import ChatMessage, ChatRole, Usage
+from app.models.assessment import EvidenceKind
 from app.models.chat import Message
 from app.models.knowledge import KC
 from app.models.learning import LearnerKCState
@@ -213,4 +215,7 @@ def build_check_result(
         score=result.score,
         correct=result.correct,
         components=components,
+        criteria=criteria_in(result.detail),
+        recorded=result.recorded,
+        self_reported=result.evidence_kind is EvidenceKind.SELF_REPORTED,
     )

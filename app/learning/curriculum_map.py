@@ -13,7 +13,9 @@ import structlog
 
 from app.core.redact import fingerprint
 from app.learning import prerequisites
+from app.learning.curriculum import SHOWN_BY
 from app.learning.mastery_policy import Stakes, parse_stakes
+from app.learning.modality import Modality, parse_criteria, parse_modality
 from app.llm import ChatMessage, ChatRole, JsonSchema, LLMClient, ModelRole
 
 log = structlog.get_logger(__name__)
@@ -40,7 +42,17 @@ BRANCH_SYSTEM_PROMPT = (
     "ideas. Give 3 to 6, in teaching order, covering this branch only. Do not repeat a "
     "component that already exists, and stay out of the other branches. For each give "
     "`requires`: the exact names of components, new or existing, to master first, with no "
-    "cycles. Return a JSON object only, no other text."
+    "cycles. "
+    "Also give `evidence`, how a learner can show they have it. Most are `written`: understanding, "
+    "facts, reasoning, anything shown by explaining or solving. For something they must do with "
+    "their own hands or body, name what would show it: `photo` when the finished result shows in "
+    "a still picture (a poached egg, a drawing, a knot), `audio` when it is heard (singing, "
+    "piano), `video` when the movement itself matters (a handstand, a lift), `timed` for a "
+    "measured time or count. Keep the knowing and the doing in separate components. For a `photo`, "
+    "`audio`, `video` or `timed` one give 2 to 4 `criteria`: single things a stranger could check "
+    "in that evidence alone, such as `the white is fully set`; leave `criteria` empty for "
+    "`written`. "
+    "Return a JSON object only, no other text."
 )
 
 _NAME = {"type": "string", "minLength": 1}
@@ -84,6 +96,7 @@ BRANCH_SCHEMA = _object(
                     "name": _NAME,
                     "description": _TEXT,
                     "requires": {"type": "array", "items": _TEXT},
+                    **SHOWN_BY,
                 }
             ),
         }
@@ -115,6 +128,8 @@ class NewKC:
     description: str
     requires: tuple[str, ...] = field(default=())
     """Names, of components in this branch or already in the subject."""
+    evidence: Modality = Modality.WRITTEN
+    criteria: tuple[str, ...] = ()
 
 
 async def outline_goal(
@@ -181,6 +196,8 @@ async def expand_branch(
                 requires=tuple(
                     r for r in (wanted if isinstance(wanted, list) else []) if isinstance(r, str)
                 ),
+                evidence=parse_modality(entry.get("evidence")),
+                criteria=tuple(parse_criteria(entry.get("criteria"))),
             )
         )
     if not found:

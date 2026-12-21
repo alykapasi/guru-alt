@@ -204,7 +204,7 @@ def _fingerprint(compiled: Any, state: type) -> str:
 
 
 PINNED = {
-    "workflow": (1, "980c9d6b8ca529aa"),
+    "workflow": (2, "59f9938bd6613a3d"),
     "refinement": (1, "36fd942e189dc05d"),
 }
 

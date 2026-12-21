@@ -219,6 +219,8 @@ async def _mapped(llm: LLMClient, goal: str, outline: Outline) -> CurriculumProp
             description=kc.description,
             key=key,
             requires=tuple(prereq for prereq, dependent in kept if dependent == key),
+            evidence=kc.evidence,
+            criteria=kc.criteria,
         )
         for key, kc in zip(keys, kcs, strict=True)
     )

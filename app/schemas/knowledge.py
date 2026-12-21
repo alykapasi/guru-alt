@@ -3,9 +3,10 @@
 import uuid
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 from app.learning.mastery_policy import Stakes
+from app.learning.modality import Modality, judged
 from app.learning.sourcing import Grounding, SearchState, SourceTier
 
 Slug = Field(min_length=1, max_length=128, pattern=r"^[a-z0-9][a-z0-9-]*$")
@@ -94,6 +95,14 @@ class KCRead(BaseModel):
     slug: str
     name: str
     description: str | None
+    # What can show it (W8). ``judged`` is false where Guru has no way to check that yet.
+    evidence: Modality = Modality.WRITTEN
+    criteria: list[str] | None = None
+
+    @computed_field
+    @property
+    def judged(self) -> bool:
+        return judged(self.evidence)
 
 
 class PrerequisiteCreate(BaseModel):

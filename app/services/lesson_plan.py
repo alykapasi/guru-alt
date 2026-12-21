@@ -23,7 +23,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.learning import lesson_plan as engine
-from app.learning import mastery, prerequisites, propagation, starting_point
+from app.learning import mastery, prerequisites, propagation, skills, starting_point
+from app.learning.mastery_policy import Stakes
+from app.learning.modality import Modality, criteria_of, judged, parse_modality
 from app.learning.placement_inference import KCCandidate
 from app.learning.posterior import seeded_rng
 from app.llm import LLMClient
@@ -57,6 +59,8 @@ class PlanGroundingContext:
     retention_check: bool = False
     # A transfer check (S14): asked cold, in a setting it was never practised in.
     transfer_check: bool = False
+    # How to teach a component shown by doing it (W8). Empty for a written one.
+    skill_note: str = ""
 
 
 async def _get_plan(
@@ -479,7 +483,8 @@ async def _readiness(
 ) -> _Readiness:
     """What the plan may pass over, and why: where the starting probe placed the learner, and
     components they keep getting right alone. Neither is a claim of mastery, and both are read
-    fresh, so a later miss brings an easy component back."""
+    fresh, so a later miss brings an easy component back. A skill Guru has no way to check (W8)
+    is passed over once the learner says it went well, or the plan would wait on it for ever."""
     settings = get_settings()
     placed = await starting_point.result(session, learner_id, subject_id)
     easy = await mastery.on_a_run(
@@ -494,10 +499,14 @@ async def _readiness(
     if placed is not None:
         passed_over.update(dict.fromkeys(placed.placed, "placed"))
     passed_over.update(dict.fromkeys(easy, "easy"))
+    unseen = [k for k, s in standings.items() if not judged(s.modality)]
+    said_well = await mastery.reported_well(session, learner_id, unseen)
+    passed_over.update(dict.fromkeys(said_well, "reported"))
+    done = {k for k, s in standings.items() if s.modality is not Modality.WRITTEN}
     return _Readiness(
         edges=await local_edges(session, learner_id, subject_id),
         passed_over=passed_over,
-        test_out=easy | (set(placed.test_out) if placed is not None else set()),
+        test_out=(easy | (set(placed.test_out) if placed is not None else set())) - done,
         likely={k for k, s in standings.items() if s.combined.conservative >= s.policy.bar},
     )
 
@@ -1102,4 +1111,15 @@ async def get_active_step_context(
         check_first=bool(active.get("check_first")),
         retention_check=bool(active.get("retention_check")),
         transfer_check=bool(active.get("transfer_check")),
+        skill_note=await _skill_note(session, learner_id, kc),
+    )
+
+
+async def _skill_note(session: AsyncSession, learner_id: uuid.UUID, kc: KC) -> str:
+    modality = parse_modality(kc.evidence)
+    if modality is Modality.WRITTEN:
+        return ""
+    stakes = await mastery.stakes_by_kc(session, learner_id, [kc.id])
+    return skills.teaching_note(
+        modality, criteria_of(kc.name, kc.criteria), safety=stakes[kc.id] is Stakes.SAFETY
     )

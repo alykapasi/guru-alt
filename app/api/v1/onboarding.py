@@ -192,6 +192,8 @@ async def generate_curriculum_endpoint(
                     "description": kc.description,
                     "key": kc.key,
                     "requires": list(kc.requires),
+                    "evidence": kc.evidence,
+                    "criteria": list(kc.criteria),
                 }
                 for kc in topic.kcs
             ],

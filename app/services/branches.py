@@ -115,6 +115,8 @@ async def _fill(session: AsyncSession, llm: LLMClient, topic_id: uuid.UUID) -> N
             name=new.name,
             description=new.description or None,
             concept_id=concept.id if concept else None,
+            evidence=new.evidence,
+            criteria=list(new.criteria) or None,
         )
         session.add(kc)
         added.append(kc)

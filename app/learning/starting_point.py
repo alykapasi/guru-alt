@@ -103,18 +103,21 @@ def next_question(
     *,
     ready: Iterable[uuid.UUID] = (),
     likely: Iterable[uuid.UUID] = (),
+    skills: Iterable[uuid.UUID] = (),
 ) -> uuid.UUID | None:
     """The component to ask about next, or ``None`` once the starting point is settled.
 
     The one whose pass and miss each decide the most, which on a chain is its middle.
     ``likely`` is what the learner said they already know: the search starts between there and
-    the goal, and comes back to it only if that turns out to be too high.
+    the goal, and comes back to it only if that turns out to be too high. ``skills`` are shown by
+    doing them (W8), so there is nothing to ask about them.
     """
     if len(answers) >= MAX_QUESTIONS:
         return None
     if len(answers) >= MISSES_TO_SETTLE and not any(a.passed for a in answers):
         return None
-    undecided = frontier(graph, answers, ready=ready).undecided
+    doing = set(skills)
+    undecided = [k for k in frontier(graph, answers, ready=ready).undecided if k not in doing]
     said: set[uuid.UUID] = set()
     for kc_id in likely:
         said |= graph.beneath.get(kc_id, set())

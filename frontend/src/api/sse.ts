@@ -12,6 +12,9 @@ export interface ItemEvent {
   difficulty: number;
   rubric_id: string | null;
   kcs: { kc_id: string; weight: number }[];
+  /** What the question type shows besides its stem. A hands-on task (W8) says what can show it
+   * and what will be checked. */
+  presentation?: { shown_by?: string; criteria?: string[] } | null;
 }
 
 /** What happened to an answer the learner gave in conversation (S15) — mirrors
@@ -46,6 +49,12 @@ export interface CheckResult {
   score: number;
   correct: boolean;
   components: CheckComponent[];
+  /** What a photo showed, one entry per thing checked (W8). Absent on older results. */
+  criteria?: { criterion: string; verdict: "met" | "not_met" | "unclear"; note: string }[];
+  /** False when the photo did not show enough to mark: nothing was recorded either way. */
+  recorded?: boolean;
+  /** The learner's own word for how it went, which never counts as shown. */
+  self_reported?: boolean;
 }
 
 /** The literal [N] marker in a message's content, mapped to the chunk it cites — see
@@ -102,6 +111,8 @@ export interface SendMessageBody {
    * mirroring `ChatTurnRequest.rating` (S54). Ignored server-side unless a paused workflow is
    * actually holding a flashcard. */
   rating?: number;
+  /** Uploaded photos answering a hands-on task (W8). */
+  photo_ids?: string[];
 }
 
 /** The SSE frames that mean the turn reached an end the backend recorded. A stream that stops

@@ -18,7 +18,8 @@ def public_presentation(item_type: ItemType, answer_key: dict | None) -> dict | 
 
     MCQ choices are public (you cannot answer without them); the ``correct`` index is not.
     Cloze/fill-blank keys *are* the answers, and a flashcard's ``back`` is its reveal — a
-    deliberate step the learner asks for, not something to ship with the question.
+    deliberate step the learner asks for, not something to ship with the question. What a
+    hands-on task is checked for is public: it is what the learner is aiming at.
     """
     if not answer_key:
         return None
@@ -26,4 +27,6 @@ def public_presentation(item_type: ItemType, answer_key: dict | None) -> dict | 
         choices = answer_key.get("choices")
         if isinstance(choices, list) and choices:
             return {"choices": [str(choice) for choice in choices]}
+    if item_type is ItemType.PERFORMANCE:
+        return {key: answer_key[key] for key in ("shown_by", "criteria") if key in answer_key}
     return None

@@ -8,7 +8,7 @@ import { ItemPanel } from "../components/lessons/ItemPanel";
 import { CitationPane } from "../components/chat/CitationPane";
 import { PracticeControls } from "../components/chat/PracticeControls";
 import { PracticePausedStrip } from "../components/chat/PracticePausedStrip";
-import { RATINGS } from "../lib/flashcardRatings";
+import { PERFORMANCE_RATINGS, RATINGS } from "../lib/flashcardRatings";
 import type { CheckResult, Citation, ItemEvent } from "../api/sse";
 import { TurnError } from "../components/chat/TurnError";
 import { QuestionCard } from "../components/lessons/QuestionCard";
@@ -102,10 +102,13 @@ export function Session() {
     !finding &&
     (sessionDetail === "mastered" ||
       sessionDetail === "capped" ||
+      sessionDetail === "reported" ||
       endedNotice !== null ||
       skipped ||
       // What the server recorded, so a finished round reopened later is still finished.
       !!practiceEnded);
+  // A task to do rather than a question to answer (W8): words are talk about it, not an answer.
+  const performing = !finding && item?.item_type === "performance";
   const practiceBusy = practiceAction.isPending || !!pending;
 
   // A flashcard's rating rides the same turn request every other reply does (ChatTurnRequest.
@@ -116,8 +119,18 @@ export function Session() {
   // `pending` (useChatConversation), so a click landing then is silently dropped — the same
   // reason the Composer is disabled, and the same treatment.
   function handleRate(rating: number) {
-    const label = RATINGS.find((r) => r.value === rating)?.label ?? String(rating);
+    const labels = performing ? PERFORMANCE_RATINGS : RATINGS;
+    const label = labels.find((r) => r.value === rating)?.label ?? String(rating);
+    if (performing) setQuestionOpen(false);
     void send(label, { mode: "workflow", rating });
+  }
+
+  // Photos answer a hands-on task the same way (W8). On a narrow screen the sheet closes, so
+  // the learner sees what the photo showed as it arrives.
+  function handlePhotos(photoIds: string[]) {
+    setQuestionOpen(false);
+    const said = photoIds.length > 1 ? "Here are my photos." : "Here's my photo.";
+    void send(said, { mode: "workflow", photoIds });
   }
 
   function handlePause() {
@@ -169,6 +182,9 @@ export function Session() {
     ended,
     hasItem: !!item,
   });
+  // A task is not given away by being seen early, and somebody back from the kitchen to a
+  // reloaded page should find it rather than the lesson's first block (W8).
+  const held = questionHeld && !performing;
   const firstLesson = useFirstLessonSession(first ? conversationId : undefined, {
     gated,
     answered,
@@ -176,7 +192,9 @@ export function Session() {
   // The fork a first lesson offers after its idea: see it worked, or have a go.
   const fork = first && gated && shown === 1 && blocks[1]?.kind === "example" && checkAt > 1;
   // The note becomes the settings once the first answer has been marked.
-  const marked = messages.some((m) => m.check_result) || ended;
+  const marked =
+    messages.some((m) => (m.check_result as CheckResult | null)?.recorded ?? !!m.check_result) ||
+    ended;
   const noticedNote = first ? (
     <NoticedNote
       noticed={firstLesson.noticed}
@@ -193,12 +211,13 @@ export function Session() {
       item={finding ? (question as ItemEvent | null) : item}
       detail={finding ? null : sessionDetail}
       onRate={handleRate}
+      onSendPhotos={handlePhotos}
       finished={ended}
       subjectId={conversation?.subject_id ?? null}
       // While paused a rating would go to the tutor, not the grader (spec §4.2), so the
       // learner must go back to the question before rating it.
       ratingDisabled={!!pending || practicePaused}
-      questionHeld={questionHeld}
+      questionHeld={held}
     />
   );
 
@@ -310,7 +329,7 @@ export function Session() {
               </div>
             )
           )}
-          {!wide && !questionHeld && (
+          {!wide && !held && (
             <QuestionCard
               item={finding ? (question as ItemEvent | null) : item}
               onShow={() => setQuestionOpen(true)}
@@ -322,7 +341,9 @@ export function Session() {
               finding ? start.act("answer", content) : void send(content, { mode: "workflow" })
             }
             fixedMode="workflow"
-            placeholder={practicePaused ? "Ask anything…" : "Your answer…"}
+            placeholder={
+              practicePaused ? "Ask anything…" : performing ? "Ask about the task…" : "Your answer…"
+            }
           />
         </main>
         {/* Evidence stacks above the question rather than replacing it: a learner opening a
