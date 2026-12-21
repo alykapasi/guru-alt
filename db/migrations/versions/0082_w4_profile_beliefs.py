@@ -9,7 +9,7 @@ description said a higher score there was not evidence a format teaches better. 
 rows go, so nothing reads or shows them again.
 
 Revision ID: 0082_w4_profile_beliefs
-Revises: 0081_message_blocks
+Revises: 0083_w5_mastery_claims
 Create Date: 2026-12-21 18:00:00
 
 """
@@ -22,7 +22,7 @@ from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
 revision: str = "0082_w4_profile_beliefs"
-down_revision: str | Sequence[str] | None = "0081_message_blocks"
+down_revision: str | Sequence[str] | None = "0083_w5_mastery_claims"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

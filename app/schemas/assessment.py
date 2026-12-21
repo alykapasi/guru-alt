@@ -99,6 +99,29 @@ class ProbeOfferRead(BaseModel):
     offer_auto_switch: bool
 
 
+class TestOutRead(BaseModel):
+    """Where a test-out stands after an answer (W5)."""
+
+    run_id: uuid.UUID
+    kc_id: uuid.UUID
+    passes: int
+    steps: int
+    outcome: Literal["continue", "passed", "corrected"]
+    """``continue``: ask for the next question. ``corrected``: a miss, which lowered Guru's
+    estimate and changed nothing else."""
+    message: str
+
+
+class TestOutQuestionRead(BaseModel):
+    """The question to answer now, through the ordinary answer endpoint, without hints."""
+
+    run_id: uuid.UUID
+    kc_id: uuid.UUID
+    passes: int
+    steps: int
+    item: ItemRead
+
+
 class GradeRead(BaseModel):
     """The grade plus the per-KC mastery the answer produced.
 
@@ -118,6 +141,8 @@ class GradeRead(BaseModel):
     # An offer to check a prerequisite this failure may be down to (W3/W4). None after a pass,
     # a self-rating, or when nothing upstream is left to suspect.
     probe: ProbeOfferRead | None = None
+    # Set when the question was part of a test-out (W5).
+    test_out: TestOutRead | None = None
 
 
 class ReviewItemRead(BaseModel):

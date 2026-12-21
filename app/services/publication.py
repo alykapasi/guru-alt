@@ -75,7 +75,11 @@ async def snapshot_of(session: AsyncSession, subject: Subject, author: Learner) 
     items, rubrics = await _assessment_of(session, author, kc_ids)
 
     return {
-        "subject": {"name": subject.name, "description": subject.description},
+        "subject": {
+            "name": subject.name,
+            "description": subject.description,
+            "stakes": subject.stakes,
+        },
         "topics": [
             {
                 "id": str(topic.id),
@@ -307,6 +311,7 @@ async def approve(
         ),
         name=snapshot["subject"]["name"],
         description=snapshot["subject"].get("description"),
+        stakes=snapshot["subject"].get("stakes"),
         # NULL owner is what *makes* it curated (S25). It carries the decision that created it.
         owner_learner_id=None,
         publication_id=publication.id,

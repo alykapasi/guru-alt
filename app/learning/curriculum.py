@@ -11,6 +11,7 @@ import structlog
 
 from app.core.redact import fingerprint
 from app.learning import prerequisites
+from app.learning.mastery_policy import Stakes, parse_stakes
 from app.llm import ChatMessage, ChatRole, LLMClient
 from app.llm.types import JsonSchema, ModelRole, Usage
 
@@ -24,6 +25,10 @@ CURRICULUM_SYSTEM_PROMPT = (
     "learner should master first. Name them exactly as you named them, refer only to KCs in "
     "this curriculum, and make sure the result has no cycles — if A requires B then B must not "
     "require A, directly or through any chain. Leave `requires` empty for a starting point. "
+    "Also give `stakes`, how much a wrong belief that the learner has mastered this would cost: "
+    "`safety` only if acting on a mistake could physically injure someone (medication doses, "
+    "electrical work, diving), `exam` for an exam, a course or professional use, and `curiosity` "
+    "for personal interest. If the goal does not say, use `exam`. "
     "Return a JSON object only, no other text."
 )
 
@@ -44,6 +49,7 @@ CURRICULUM_SCHEMA = JsonSchema(
         "properties": {
             "subject_name": _NAME,
             "subject_description": _TEXT,
+            "stakes": {"type": "string", "enum": [level.value for level in Stakes]},
             "topics": {
                 "type": "array",
                 "minItems": 2,
@@ -72,7 +78,7 @@ CURRICULUM_SCHEMA = JsonSchema(
                 },
             },
         },
-        "required": ["subject_name", "subject_description", "topics"],
+        "required": ["subject_name", "subject_description", "stakes", "topics"],
         "additionalProperties": False,
     },
 )
@@ -110,6 +116,8 @@ class CurriculumProposal:
     subject_name: str
     subject_description: str
     topics: tuple[TopicProposal, ...]
+    # How strict to be about mastery (W5); None when the model did not give a level we know.
+    stakes: Stakes | None = None
 
 
 async def generate_curriculum(
@@ -144,7 +152,7 @@ async def generate_curriculum(
     prompt = (
         f"Goal: {goal}{materials_section}\n\n"
         f"Propose a curriculum breakdown as a JSON object with this structure:\n"
-        f'{{"subject_name": "...", "subject_description": "...", '
+        f'{{"subject_name": "...", "subject_description": "...", "stakes": "exam", '
         f'"topics": [{{"name": "...", "description": "...", '
         f'"kcs": [{{"name": "...", "description": "...", '
         f'"requires": ["name of an earlier KC", "..."]}}]}}]}}'
@@ -252,6 +260,7 @@ async def generate_curriculum(
                 subject_name=data["subject_name"],
                 subject_description=data.get("subject_description", ""),
                 topics=tuple(topics),
+                stakes=parse_stakes(data.get("stakes")),
             ),
             usage,
         )

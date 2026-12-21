@@ -184,7 +184,10 @@ See MASTERPLAN §7 for the full decision table + rationale. The load-bearing one
   [docs/RUNBOOK.md](docs/RUNBOOK.md) §19.
 - **A self-rating is not evidence of ability** (S56) — the server decides whether a score was
   judged or self-reported, and a self-rating moves the review schedule only. Mastery is the
-  conservative estimate `ability − 2·uncertainty ≥ 0.5` on measured evidence (V02); achievement
+  conservative estimate `ability − 2·uncertainty` at a bar, on measured evidence (V02), plus
+  unaided answers over time; `mastery_policy` (`app/learning/mastery_policy.py`) sets both from
+  the subject's stakes level, and the planner moves on at the bar alone (W5, V21). Placement and
+  linked head starts set only the combined estimate. Achievement
   is recorded per component and kept, and staleness is reported, never used to un-master. An
   answer given straight after a worked example is not unaided, and a component owed a second
   unaided answer gets a cold retention check in its review queue (S14). Transfer is an unaided

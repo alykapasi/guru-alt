@@ -222,6 +222,7 @@ grounded, citable generation.
 
 ```text
 subjects(owner_learner_id NULL=curated,    # knowledge graph nodes; ownership lives on the
+         stakes,                           #   how much proof "mastered" takes here (7.4a)
          slug, private_source_derived,     #   subject and the rest of the graph inherits it
          publication_id, withdrawn_at)
 topics, kcs
@@ -356,6 +357,32 @@ its spread, a count of components in each status (`untested`, `inferred`, `in_pr
 `mastered`), and `coverage`, the fraction measured. `untested` and `in_progress` are distinct states
 in the schema and the API, and `inferred` is neither: never answered, but suggested by answers
 elsewhere. The estimate itself still rolls up measured evidence only.
+
+### 7.4a What "mastered" claims
+
+`mastery_policy(level)` in `app/learning/mastery_policy.py` is the only place a stakes level becomes
+a rule:
+
+| Level | Bar on `ability − 2·uncertainty` | Unaided correct answers also needed |
+|---|---|---|
+| `curiosity` | 0.25 | the delayed check: two, at least a day apart |
+| `exam` (default) | 0.5 | the same |
+| `safety` | 1.0 | three, on three different questions, over at least seven days |
+
+The bars for `curiosity` and `safety`, and the safety counts, are uncalibrated.
+
+- **Whose level.** The curriculum call reads one from the goal onto `subjects.stakes`. A learner can
+  choose their own (`PUT /subjects/{id}/stakes`), except on a `safety` subject, which stays there.
+- **Two questions, two answers.** `KCStanding.ready` (the bar alone) is what the planner moves on at.
+  `KCStanding.status` is the claim, and needs the bar and the evidence, or an `achieved_at` already
+  recorded. An achievement is kept through later misses and through a raised level.
+- **What may set it.** Measured answers only. Placement answers and linked head starts move the
+  combined estimate, which mastery does not read; self-ratings and inferred evidence move neither.
+- **Testing out.** `POST /kcs/{id}/test-out` offers an unaided question one level harder, up to three,
+  ending at the first miss. A miss corrects the estimate like any answer, but proposes no detour and
+  removes no achievement.
+- **Reasons.** `status_reason` writes one line for every component short of mastered, and the subject
+  mastery read returns it.
 
 ### 7.5 Event log = DKT's training set
 

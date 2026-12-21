@@ -26,7 +26,6 @@ from app.learning import lesson_plan as engine
 from app.learning import mastery, prerequisites, propagation
 from app.learning.placement_inference import KCCandidate
 from app.learning.posterior import seeded_rng
-from app.learning.rollup import KCStatus
 from app.llm import LLMClient
 from app.llm.attribution import metered
 from app.models.knowledge import KC, Subject, Topic
@@ -102,16 +101,17 @@ async def plans_with_open_steps_on(
 async def mastered_kc_ids(
     session: AsyncSession, learner_id: uuid.UUID, kc_ids: Iterable[uuid.UUID]
 ) -> set[uuid.UUID]:
-    """Which of ``kc_ids`` the learner has demonstrably mastered.
+    """Which of ``kc_ids`` the learner has demonstrated well enough to move on from.
 
-    Public because it is the system's one definition of "mastered", and a second caller
+    The planner's "mastered", at the bar for the subject's stakes. It is not the claim the
+    learner is shown (``KCStanding.status``), which also needs unaided evidence over time (W5).
+
+    Public because it is the one definition planning uses, and a second caller
     (``app.services.checkpoints``, deciding whether a paused question is still worth asking)
     re-implementing the comparison would give the planner and the resumer the power to
     disagree about whether a learner had finished something.
 
-    Two conditions, and the first is not redundant. The conservative estimate trades ability
-    against uncertainty, so a confident-looking placement seed clears it outright; requiring
-    ability evidence is what keeps a self-reported background from reading as mastery. This
+    It needs ability evidence at the bar, and seeds never reach the estimate it reads. This
     asks about *now* on purpose — retention and freshness belong to the goal's question, not
     the planner's, and a planner that waited days for a second demonstration could never
     finish a step.
@@ -127,13 +127,8 @@ async def mastered_kc_ids(
     ids = list(kc_ids)
     if not ids:
         return set()
-    bar = get_settings().mastery_conservative_bar
     standings = await mastery.kc_standings(session, learner_id, ids)
-    return {
-        kc_id
-        for kc_id, standing in standings.items()
-        if standing.status(bar=bar) is KCStatus.MASTERED
-    }
+    return {kc_id for kc_id, standing in standings.items() if standing.ready}
 
 
 async def goal_status(
@@ -164,7 +159,6 @@ async def goal_status(
             closed_at=closed_at,
         )
     settings = get_settings()
-    bar = settings.mastery_conservative_bar
     max_age = timedelta(days=settings.goal_evidence_max_age_days)
     standings = await mastery.kc_standings(session, learner_id, kc_ids, now=now)
 
@@ -176,10 +170,10 @@ async def goal_status(
             continue
         if now - standing.measured_at <= max_age:
             # Decayed to now: "can they do this today".
-            current += int(standing.current.conservative >= bar)
+            current += int(standing.ready)
         else:
             # As of the measurement: "we saw them do this, and it was a long time ago".
-            stale += int(standing.at_measurement.conservative >= bar)
+            stale += int(standing.at_measurement.conservative >= standing.policy.bar)
     return GoalStatusRead(
         objective_kc_count=len(kc_ids),
         achieved_kc_count=len(achieved_dates),

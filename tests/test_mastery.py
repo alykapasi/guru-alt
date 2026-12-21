@@ -81,8 +81,9 @@ async def test_seed_prior_writes_when_absent(db_session: AsyncSession) -> None:
     state = await mastery.seed_prior(db_session, learner.id, kc.id, estimate)
 
     assert state is not None
-    assert state.ability == 1.75
-    assert state.uncertainty == 0.6
+    # Where teaching starts, and nothing mastery reads (W5).
+    assert (state.combined_ability, state.combined_uncertainty) == (1.75, 0.6)
+    assert (state.ability, state.uncertainty) == (0.0, 1.0)
     (event,) = await _events_for(db_session, kc.id)
     assert event.event_type == "placement_seed"
     assert event.payload["source"] == "placement"

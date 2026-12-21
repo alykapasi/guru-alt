@@ -78,6 +78,10 @@ class Subject(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     # Teach only from the subject's sources: where they do not cover something, say so rather
     # than answering from general knowledge. Read by every grounding path (app.rag.scope).
     sources_only: Mapped[bool] = mapped_column(server_default=false(), default=False)
+    # How costly a wrong mastery claim is here (W5): a ``mastery_policy.Stakes`` value inferred
+    # from the learner's goal, or NULL for the default. A learner's own choice is a
+    # ``learner_preferences`` row; "safety" here is a floor that choice cannot go below.
+    stakes: Mapped[str | None] = mapped_column(default=None)
     # Set on a *published copy*, naming the decision that created it. NULL on everything else,
     # including the author's original, which is not itself published.
     #

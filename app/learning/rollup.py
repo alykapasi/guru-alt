@@ -27,9 +27,10 @@ class KCStatus(StrEnum):
     """Never answered here, but something suggests a level: propagated evidence from the
     components that depend on it, or a provisional head start over a concept link (S24)."""
     IN_PROGRESS = "in_progress"
-    """Measured, and not (or not yet) at the mastery bar."""
+    """Measured, and not (or not yet) shown well enough to claim."""
     MASTERED = "mastered"
-    """Measured at the mastery bar. Only measured evidence can put a component here."""
+    """At the bar with the unaided evidence its stakes level asks for (W5), or achieved
+    earlier. Only measured evidence can put a component here."""
 
 
 MEASURED_STATUSES = frozenset({KCStatus.IN_PROGRESS, KCStatus.MASTERED})
@@ -47,6 +48,10 @@ class Rollup(BaseModel):
     @property
     def measured(self) -> int:
         return sum(self.counts.get(status, 0) for status in MEASURED_STATUSES)
+
+    @property
+    def all_mastered(self) -> bool:
+        return self.total > 0 and self.counts.get(KCStatus.MASTERED, 0) == self.total
 
     @property
     def coverage(self) -> float:

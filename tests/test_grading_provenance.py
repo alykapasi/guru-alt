@@ -154,7 +154,7 @@ async def test_a_rubric_grade_records_its_snapshots_on_the_event(db_session) -> 
     )
     [event] = await _events(db_session, learner.id)
     grading = event.payload["grading"]
-    assert event.payload["schema_version"] == 6
+    assert event.payload["schema_version"] == 7
     assert grading["grader"] == "rubric" and grading["model"] == "fake:fake-1"
     kinds = {
         s.sha256: s.kind

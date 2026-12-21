@@ -16,22 +16,9 @@ from app.learning import mastery
 from app.learning import rollup as rollups
 from app.learning.activity import momentum_trend, streak_days
 from app.learning.rollup import KCStatus
-from app.learning.tracer import Estimate
 from app.models.knowledge import KC, Topic
 from app.models.learning import LearningEvent
 from app.schemas.analytics import ActivityRead, KCMasteryRead, SubjectMasteryRead, TopicMasteryRead
-
-
-def _is_mastered(estimate: Estimate, *, bar: float) -> bool:
-    """The planner's rule, minus the coverage guard each caller supplies.
-
-    The guard is the caller's because what counts as "measured" differs by level: one KC has
-    a `last_seen_at`, a topic has a count of assessed components. Both are already in hand at
-    each call site, so agreeing with the planner costs no extra query — and disagreeing with
-    it is precisely what ``mastered_kc_ids`` exists to prevent.
-    """
-    return estimate.conservative >= bar
-
 
 _NO_EVIDENCE = mastery.KCEvidence(
     kc_id=uuid.UUID(int=0),
@@ -84,7 +71,6 @@ async def subject_mastery(
     # reason: what the estimate rests on is read on exactly the page that shows the estimate.
     evidence = await mastery.kc_evidence(session, learner_id, kc_ids)
     retention_min_days = get_settings().retention_min_days
-    conservative_bar = get_settings().mastery_conservative_bar
 
     by_topic: dict[uuid.UUID, tuple[Topic, list[KC]]] = {}
     for topic, kc in rows:
@@ -92,11 +78,10 @@ async def subject_mastery(
 
     topic_reads: list[TopicMasteryRead] = []
     topic_rollups: list[rollups.Rollup] = []
-    any_provisional = False
     for topic, kcs in by_topic.values():
-        statuses = {kc.id: standings[kc.id].status(bar=conservative_bar) for kc in kcs}
+        statuses = {kc.id: standings[kc.id].status(evidence.get(kc.id)) for kc in kcs}
         kc_reads = [
-            _kc_read(kc, standings[kc.id], statuses[kc.id], evidence, retention_min_days)
+            _kc_read(kc, standings[kc.id], statuses[kc.id], evidence, retention_min_days, now)
             for kc in kcs
         ]
         # The same aggregation mastery.rollup_topic performs (equal coverage weight per KC),
@@ -104,22 +89,14 @@ async def subject_mastery(
         topic_rollup = rollups.components(
             [(standings[kc.id].current, statuses[kc.id]) for kc in kcs]
         )
-        provisional = any(standings[kc.id].provisional for kc in kcs)
-        any_provisional = any_provisional or provisional
         topic_reads.append(
             TopicMasteryRead(
                 topic_id=topic.id,
                 topic_name=topic.name,
                 ability=topic_rollup.estimate.ability,
                 uncertainty=topic_rollup.estimate.uncertainty,
-                # A topic is not mastered on the strength of components nobody measured: the
-                # aggregate averages an unseen KC in at the prior, which is a real number
-                # standing in for no evidence. Nor on the strength of one still provisional
-                # (S24) — the aggregate would read the same whether that component's head
-                # start had been confirmed or not.
-                mastered=topic_rollup.measured == topic_rollup.total
-                and not provisional
-                and _is_mastered(topic_rollup.estimate, bar=conservative_bar),
+                # Every component, not the average: a strong one must not hide a gap (W5).
+                mastered=topic_rollup.all_mastered,
                 assessed_kcs=sum(1 for kc in kc_reads if kc.assessed),
                 total_kcs=topic_rollup.total,
                 coverage=topic_rollup.coverage,
@@ -134,9 +111,7 @@ async def subject_mastery(
         subject_id=subject_id,
         ability=subject_rollup.estimate.ability,
         uncertainty=subject_rollup.estimate.uncertainty,
-        mastered=subject_rollup.measured == subject_rollup.total
-        and not any_provisional
-        and _is_mastered(subject_rollup.estimate, bar=conservative_bar),
+        mastered=subject_rollup.all_mastered,
         assessed_kcs=sum(t.assessed_kcs for t in topic_reads),
         total_kcs=subject_rollup.total,
         coverage=subject_rollup.coverage,
@@ -151,6 +126,7 @@ def _kc_read(
     status: KCStatus,
     evidence: dict[uuid.UUID, mastery.KCEvidence],
     retention_min_days: float,
+    now: datetime,
 ) -> KCMasteryRead:
     found = _ev(evidence, kc.id)
     inferred = standing.inferred_at is not None
@@ -168,6 +144,9 @@ def _kc_read(
         transfer_shown=found.transfer_shown,
         transfer_setting=found.transfer_setting,
         status=status,
+        status_reason=standing.reason(evidence.get(kc.id), now=now),
+        achieved_at=standing.achieved_at,
+        stakes=standing.stakes,
         combined_ability=standing.combined.ability if inferred else None,
         combined_uncertainty=standing.combined.uncertainty if inferred else None,
         inferred_weight=standing.inferred_weight,

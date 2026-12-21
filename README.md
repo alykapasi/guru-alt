@@ -22,7 +22,9 @@ evidence the learner can inspect.
   with prerequisites between KCs.
 - **Continuous mastery model.** A dynamic Elo/IRT tracer keeps an ability *and* an uncertainty per
   KC, rolled up into topic and subject scores. Partial credit counts; a KC is mastered only when the
-  conservative estimate `ability − 2·uncertainty ≥ 0.5` holds on measured evidence.
+  conservative estimate `ability − 2·uncertainty` clears the subject's bar on measured evidence and
+  unaided answers over time back it up. The bar follows the subject's stakes: curiosity, exam or
+  safety.
 - **Retention.** FSRS schedules reviews independently of ability. A flashcard self-rating moves the
   schedule, never the mastery estimate.
 - **LLM rubric grading.** Free-text answers are graded against a rubric, so partial understanding

@@ -202,7 +202,10 @@ added, it must prune plan steps.
 
 ## Learner component state (`learner_kc_state` milestones): sound
 
-- `achieved_at` is set once and never cleared.
+- `achieved_at` is set once and never cleared, including when the subject's stakes level rises. Only
+  measured answers can set it.
+- `retention_shown_at` means the unaided evidence the subject's stakes level asks for has been
+  shown. Changing the level re-judges it.
 - A head start is provisional while `transferred_at` is set and `transfer_confirmed_at` is
   NULL. All three of its fields are set and cleared together (`seed_transfer`,
   `revoke_transfer`).

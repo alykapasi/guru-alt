@@ -9,8 +9,6 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.learning import declared_check, difficulty, item_generation, mastery
-from app.learning import rollup as rollups
-from app.learning.rollup import KCStatus, Rollup
 from app.learning.tracer import Estimate
 from app.llm.meter import BudgetExceeded
 from app.llm.providers import FakeProvider
@@ -269,10 +267,10 @@ def test_the_instruction_names_the_level() -> None:
 async def test_the_level_follows_the_learners_subject_estimate(
     db_session, monkeypatch, ability: float, level: str
 ) -> None:
-    async def rollup(*_args, **_kwargs) -> Rollup:
-        return rollups.components([(Estimate(ability=ability, uncertainty=0.5), KCStatus.MASTERED)])
+    async def subject_level(*_args, **_kwargs) -> Estimate:
+        return Estimate(ability=ability, uncertainty=0.5)
 
-    monkeypatch.setattr(mastery, "rollup_subject", rollup)
+    monkeypatch.setattr(mastery, "subject_level", subject_level)
     note = await chat_svc._declared_check_note(
         db_session, learner_id=uuid.uuid4(), subject_id=uuid.uuid4()
     )

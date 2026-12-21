@@ -55,6 +55,9 @@ class CurriculumProposal(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     # that returned nothing is not grounding: no source text reached the curriculum, and
     # flagging it would retire an honest subject for no privacy gain.
     grounded_in_sources: Mapped[bool] = mapped_column(Boolean)
+    # The stakes level read from the goal (W5). Kept here for the same reason: the safety level
+    # is a floor, so the browser does not get to drop it on the way to the commit.
+    stakes: Mapped[str | None] = mapped_column(default=None)
 
 
 class Publication(UUIDPrimaryKeyMixin, TimestampMixin, Base):

@@ -67,7 +67,7 @@ async def test_an_observation_records_its_tier_and_the_factors_behind_its_credit
         now=T0,
     )
     (event,) = await _events(db_session, learner)
-    assert event.payload["schema_version"] == 6
+    assert event.payload["schema_version"] == 7
     recorded = event.payload["evidence"]
     assert recorded["tier"] == "measured"
     assert recorded["outcome"] == 0.75
