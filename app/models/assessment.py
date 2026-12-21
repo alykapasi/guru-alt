@@ -26,6 +26,9 @@ class ItemType(StrEnum):
     SHORT = "short"
     LONG = "long"
     FLASHCARD = "flashcard"
+    PERFORMANCE = "performance"
+    """Something to do rather than answer (W8), marked from what it leaves to see. The learner's
+    own word for how it went is taken too, as a self-rating."""
 
 
 AUTO_GRADABLE: frozenset[ItemType] = frozenset({ItemType.MCQ, ItemType.CLOZE, ItemType.FILL_BLANK})

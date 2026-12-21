@@ -55,7 +55,13 @@ WRITING = {
         {"name": "Logographs", "description": "Signs.", "requires": ["What tone is"]},
         # Repeats one the subject has: never made twice.
         {"name": "what tone is", "description": "Again.", "requires": []},
-        {"name": "Abugidas", "description": "Syllables.", "requires": ["Logographs"]},
+        {
+            "name": "Abugidas",
+            "description": "Syllables.",
+            "requires": ["Logographs"],
+            "evidence": "photo",
+            "criteria": ["Each vowel mark is in place"],
+        },
     ]
 }
 
@@ -298,6 +304,11 @@ async def test_expanding_a_branch_adds_only_that_branch(
     assert {k["name"] for k in by_name["Writing"]["kcs"]} == {"Logographs", "Abugidas"}
     assert by_name["Writing"]["sourcing"] == "pending"
     assert searched == [topic_id]
+    written_out = (await db_session.scalars(select(KC).where(KC.name == "Abugidas"))).one()
+    assert (written_out.evidence, written_out.criteria) == (
+        "photo",
+        ["Each vowel mark is in place"],
+    )
 
     # The plan goes on into the new branch, after what was already there.
     plan = await db_session.scalar(select(LessonPlan).where(LessonPlan.subject_id == subject.id))

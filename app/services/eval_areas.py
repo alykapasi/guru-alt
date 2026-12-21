@@ -82,7 +82,7 @@ def _graded() -> ColumnElement[bool]:
     return and_(
         LearningEvent.event_type == "observation",
         grading.isnot(None),
-        grading["grader"].astext != "self",
+        grading["grader"].astext.not_in(("self", "photo")),
         LearningEvent.payload["response"].isnot(None),
     )
 

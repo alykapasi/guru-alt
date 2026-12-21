@@ -48,7 +48,7 @@ out."""
 StepStatus = Literal["pending", "active", "done", "proposed", "skipped"]
 Guidance = Literal["guided", "exploration"]
 DetourOutcome = Literal["mastered", "disproved", "skipped"]
-PassedOver = Literal["placed", "easy"]
+PassedOver = Literal["placed", "easy", "reported"]
 """Why a new step was skipped without being mastered (W7): the starting probe suggested it is
 known, or a run of unaided passes showed it is easy."""
 
@@ -713,7 +713,8 @@ def _pass_over(
     """Step 2b (W7). A new step whose component is probably known is skipped, and says why. One
     that is mastered since is done; one no longer passed over (the learner chose to start from
     the beginning, or a later miss broke the run) reopens. The last open step is never skipped
-    for being easy: there is nowhere to jump to, so it stays, with its test-out offer."""
+    for being easy: there is nowhere to jump to, so it stays, with its test-out offer. A skill
+    Guru cannot check has no test-out, so it is skipped even then (W8)."""
     for step in result:
         if step["step_type"] != "new" or step["status"] == "done":
             continue
@@ -723,7 +724,7 @@ def _pass_over(
         elif why is None:
             if step.get("passed_over"):
                 step["status"], step["passed_over"] = "pending", None
-        elif step["status"] == "skipped" or why == "placed" or len(_open_new(result)) > 1:
+        elif step["status"] == "skipped" or why != "easy" or len(_open_new(result)) > 1:
             step["status"], step["passed_over"] = "skipped", why
 
 

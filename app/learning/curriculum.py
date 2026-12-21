@@ -5,13 +5,14 @@ a structured proposal (tolerant parsing, returns None on failure, not fatal).
 """
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import structlog
 
 from app.core.redact import fingerprint
 from app.learning import prerequisites
 from app.learning.mastery_policy import Stakes, parse_stakes
+from app.learning.modality import Modality, parse_criteria, parse_modality
 from app.llm import ChatMessage, ChatRole, LLMClient
 from app.llm.types import JsonSchema, ModelRole, Usage
 
@@ -25,6 +26,15 @@ CURRICULUM_SYSTEM_PROMPT = (
     "learner should master first. Name them exactly as you named them, refer only to KCs in "
     "this curriculum, and make sure the result has no cycles — if A requires B then B must not "
     "require A, directly or through any chain. Leave `requires` empty for a starting point. "
+    "Also give `evidence`, how a learner can show they have it. Most are `written`: understanding, "
+    "facts, reasoning, anything shown by explaining or solving. For something they must do with "
+    "their own hands or body, name what would show it: `photo` when the finished result shows in "
+    "a still picture (a poached egg, a drawing, a knot), `audio` when it is heard (singing, "
+    "piano), `video` when the movement itself matters (a handstand, a lift), `timed` for a "
+    "measured time or count. Keep the knowing and the doing in separate KCs. For a `photo`, "
+    "`audio`, `video` or `timed` one give 2 to 4 `criteria`: single things a stranger could check "
+    "in that evidence alone, such as `the white is fully set`; leave `criteria` empty for "
+    "`written`. "
     "Also give `stakes`, how much a wrong belief that the learner has mastered this would cost: "
     "`safety` only if acting on a mistake could physically injure someone (medication doses, "
     "electrical work, diving), `exam` for an exam, a course or professional use, and `curiosity` "
@@ -32,6 +42,12 @@ CURRICULUM_SYSTEM_PROMPT = (
     "Return a JSON object only, no other text."
 )
 
+
+# How a component is shown (W8), the same in every prompt that names components.
+SHOWN_BY: dict[str, dict] = {
+    "evidence": {"type": "string", "enum": [m.value for m in Modality]},
+    "criteria": {"type": "array", "items": {"type": "string"}},
+}
 
 _NAME = {"type": "string", "minLength": 1}
 _TEXT = {"type": "string"}
@@ -67,8 +83,9 @@ CURRICULUM_SCHEMA = JsonSchema(
                                     "name": _NAME,
                                     "description": _TEXT,
                                     "requires": {"type": "array", "items": {"type": "string"}},
+                                    **SHOWN_BY,
                                 },
-                                "required": ["name", "description", "requires"],
+                                "required": ["name", "description", "requires", *SHOWN_BY],
                                 "additionalProperties": False,
                             },
                         },
@@ -98,6 +115,9 @@ class KCProposal:
     # Keys of the KCs that come first. Already resolved, deduplicated, self-references
     # removed, and guaranteed not to close a cycle (see app.learning.prerequisites).
     requires: tuple[str, ...] = ()
+    # What can show it, and what an observer would check (W8).
+    evidence: Modality = Modality.WRITTEN
+    criteria: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -155,7 +175,8 @@ async def generate_curriculum(
         f'{{"subject_name": "...", "subject_description": "...", "stakes": "exam", '
         f'"topics": [{{"name": "...", "description": "...", '
         f'"kcs": [{{"name": "...", "description": "...", '
-        f'"requires": ["name of an earlier KC", "..."]}}]}}]}}'
+        f'"requires": ["name of an earlier KC", "..."], "evidence": "written", '
+        f'"criteria": []}}]}}]}}'
     )
 
     completion = await llm.complete(
@@ -222,6 +243,8 @@ async def generate_curriculum(
                         name=kc_name,
                         description=kc_desc if isinstance(kc_desc, str) else "",
                         key=key,
+                        evidence=parse_modality(kc_data.get("evidence")),
+                        criteria=tuple(parse_criteria(kc_data.get("criteria"))),
                     )
                 )
             topic_name = topic_data.get("name")
@@ -243,13 +266,7 @@ async def generate_curriculum(
                 name=topic.name,
                 description=topic.description,
                 kcs=tuple(
-                    KCProposal(
-                        name=kc.name,
-                        description=kc.description,
-                        key=kc.key,
-                        requires=tuple(resolved.get(kc.key, ())),
-                    )
-                    for kc in topic.kcs
+                    replace(kc, requires=tuple(resolved.get(kc.key, ()))) for kc in topic.kcs
                 ),
             )
             for topic in topics

@@ -293,6 +293,13 @@ export function ReviewStep({
                         className="textarea textarea-xs textarea-bordered text-body resize-none"
                         rows={1}
                       />
+                      {kc.evidence && kc.evidence !== "written" && (
+                        <p className="text-caption text-base-content/70">
+                          {kc.evidence === "photo"
+                            ? "Something you do. You show it with a photo."
+                            : "Something you do. Guru can teach it, but can't check it yet."}
+                        </p>
+                      )}
                     </div>
                   ))}
                 </div>

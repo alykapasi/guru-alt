@@ -32,14 +32,18 @@ from app.learning.item_generation import _SYSTEM_PROMPT as _MCQ_SYSTEM_PROMPT
 from app.learning.lesson_blocks import BLOCK_FORMAT_SYSTEM_PROMPT, parse_blocks
 from app.learning.lesson_plan import _OBJECTIVE_SYSTEM_PROMPT
 from app.learning.note_distill import DISTILL_SYSTEM_PROMPT, parse_atoms_payload
+from app.learning.photo_grading import SYSTEM_PROMPT as PHOTO_SYSTEM_PROMPT
+from app.learning.photo_grading import Verdict, grade_photos
 from app.learning.rubric_grading import _COMPONENT_SYSTEM_PROMPT
 from app.learning.rubric_grading import _SYSTEM_PROMPT as _GRADE_SYSTEM_PROMPT
 from app.llm.providers.shaped import SHAPES, ShapedProvider, _verdict
 from app.llm.registry import LLMClient, ModelSpec
 from app.llm.types import ChatMessage, ChatRole, ModelRole
+from app.services.onboarding import ONBOARDING_SYSTEM_PROMPT
 
 # Every system prompt this provider claims to recognise, beside the shape that must claim it.
 REAL_PROMPTS = [
+    ("goal gate", ONBOARDING_SYSTEM_PROMPT),
     ("curriculum", CURRICULUM_SYSTEM_PROMPT),
     ("outline", OUTLINE_SYSTEM_PROMPT),
     ("branch", BRANCH_SYSTEM_PROMPT),
@@ -51,6 +55,7 @@ REAL_PROMPTS = [
     ("criteria", CRITERIA_SYSTEM_PROMPT),
     ("grade", _GRADE_SYSTEM_PROMPT),
     ("per-component grade", _COMPONENT_SYSTEM_PROMPT),
+    ("photo check", PHOTO_SYSTEM_PROMPT),
     ("intent", _INTENT_SYSTEM_PROMPT),
     ("note distill", DISTILL_SYSTEM_PROMPT),
     ("lesson", BLOCK_FORMAT_SYSTEM_PROMPT),
@@ -416,3 +421,24 @@ async def test_a_lesson_comes_back_in_the_blocks_the_parser_reads_and_poses_the_
     assert [b.kind for b in blocks] == ["idea", "example", "check"]
     assert blocks[-1].body == "Write 6:4 in lowest terms."
     assert len(blocks[1].steps) == 3
+
+
+async def test_a_cooking_goal_becomes_one_thing_to_know_and_one_to_photograph() -> None:
+    """The photo journey starts from a sentence, so the goal has to survive the gate (W8)."""
+    agreed = await _reply(ONBOARDING_SYSTEM_PROMPT, "I want to poach an egg")
+    proposal, _ = await generate_curriculum(_client(), agreed, None)
+
+    assert proposal is not None
+    knowing, doing = proposal.topics[0].kcs
+    assert (knowing.evidence, knowing.criteria) == ("written", ())
+    assert doing.evidence == "photo"
+    assert doing.criteria == ("The white is fully set", "The yolk is still runny")
+    assert await _reply(ONBOARDING_SYSTEM_PROMPT, "algebra") == "Hello from the fake tutor."
+
+
+async def test_a_photo_is_checked_against_every_criterion_and_misses_the_last() -> None:
+    result, _ = await grade_photos(
+        _client(), task="Poach one egg", criteria=["White set", "Yolk runny"], photos=[b"jpeg"]
+    )
+    assert [c["verdict"] for c in result.detail["criteria"]] == [Verdict.MET, Verdict.NOT_MET]
+    assert result.recorded and result.score == 0.5

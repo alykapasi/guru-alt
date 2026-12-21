@@ -11,3 +11,11 @@ export const RATINGS: { label: string; value: number }[] = [
   { label: "Good", value: 3 },
   { label: "Easy", value: 4 },
 ];
+
+/** The same four grades for something the learner did rather than remembered (W8). */
+export const PERFORMANCE_RATINGS: { label: string; value: number }[] = [
+  { label: "It went wrong", value: 1 },
+  { label: "I struggled", value: 2 },
+  { label: "It went well", value: 3 },
+  { label: "It was easy", value: 4 },
+];

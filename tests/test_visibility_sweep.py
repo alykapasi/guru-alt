@@ -14,6 +14,7 @@ The drift guard at the bottom fails when an operation accepting one of these ids
 table, so a new route cannot skip the check silently.
 """
 
+import io
 import json
 import uuid
 from collections.abc import Awaitable, Callable, Iterator
@@ -22,6 +23,7 @@ from dataclasses import dataclass
 import pytest
 import pytest_asyncio
 from httpx import AsyncClient, Response
+from PIL import Image
 from sqlalchemy import func, literal, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -36,6 +38,7 @@ from app.core.db import Base
 from app.llm.registry import fake_llm_client
 from app.main import app
 from app.models.assessment import Item, ItemKC, ItemOrigin, ItemType
+from app.models.attempt_photo import AttemptPhoto
 from app.models.chat import Conversation
 from app.models.knowledge import KC, ConceptLink, KCEdge, Subject, Topic
 from app.models.learner import Learner
@@ -44,6 +47,12 @@ from app.storage import InMemoryBlobStore
 from tests.conftest import sign_in
 
 API = "/api/v1"
+
+
+def _picture() -> bytes:
+    out = io.BytesIO()
+    Image.new("RGB", (300, 300), "teal").save(out, "JPEG")
+    return out.getvalue()
 
 
 @dataclass(frozen=True)
@@ -57,6 +66,8 @@ class Ids:
     publication: uuid.UUID  # a pending publication request on `subject` (S25b)
     conversation: uuid.UUID  # a chat conversation on `subject`, owned by the same learner (S52)
     link: uuid.UUID  # an endorsed private concept link between kc and kc2 (S24)
+    task: uuid.UUID  # a hands-on task on kc2, answered with a photo (W8)
+    photo: uuid.UUID  # a photo sent for it, not yet marked (W8)
 
 
 @dataclass(frozen=True)
@@ -87,7 +98,7 @@ class Case:
 
 
 def _random_ids() -> Ids:
-    return Ids(*(uuid.uuid4() for _ in range(9)))
+    return Ids(*(uuid.uuid4() for _ in range(11)))
 
 
 async def _private_graph(session: AsyncSession, owner: Learner) -> Ids:
@@ -141,6 +152,19 @@ async def _private_graph(session: AsyncSession, owner: Learner) -> Ids:
     # subject scoping matches every other row in this private graph.
     conversation = Conversation(learner_id=owner.id, subject_id=subject.id)
     session.add(conversation)
+    task = Item(
+        item_type=ItemType.PERFORMANCE,
+        stem="Private task",
+        answer_key={"shown_by": "photo", "criteria": ["It is done"]},
+        owner_learner_id=owner.id,
+        kc_links=[ItemKC(kc_id=kc2.id)],
+    )
+    session.add(task)
+    await session.flush()
+    photo = AttemptPhoto(
+        learner_id=owner.id, item_id=task.id, sha256=tag * 8, blob_key=f"attempt-photos/{tag}"
+    )
+    session.add(photo)
     await session.flush()
     return Ids(
         subject=subject.id,
@@ -152,6 +176,8 @@ async def _private_graph(session: AsyncSession, owner: Learner) -> Ids:
         publication=publication.id,
         conversation=conversation.id,
         link=link.id,
+        task=task.id,
+        photo=photo.id,
     )
 
 
@@ -806,6 +832,32 @@ CASES: list[Case] = [
             f"{API}/retrieve", json={"query": "anything", "topic_id": str(t.topic)}
         ),
     ),
+    # --- photos of hands-on attempts (W8) ---
+    Case(
+        "POST",
+        "/api/v1/items/{item_id}/photos",
+        "item_id",
+        ("task",),
+        lambda c, t, o: c.post(
+            f"{API}/items/{t.task}/photos", files={"file": ("a.jpg", _picture(), "image/jpeg")}
+        ),
+    ),
+    Case(
+        "GET",
+        "/api/v1/attempt-photos/{photo_id}/file",
+        "photo_id",
+        ("photo",),
+        lambda c, t, o: c.get(f"{API}/attempt-photos/{t.photo}/file"),
+        owner_exempt="the fixture's row names bytes nothing stored, which is a 404 for its owner "
+        "too; tests/test_attempt_photos.py reads a real one and refuses it to a stranger",
+    ),
+    Case(
+        "DELETE",
+        "/api/v1/attempt-photos/{photo_id}",
+        "photo_id",
+        ("photo",),
+        lambda c, t, o: c.delete(f"{API}/attempt-photos/{t.photo}"),
+    ),
     # --- concept links ---------------------------------------------------------------------
     Case(
         "POST",
@@ -953,6 +1005,9 @@ _NOT_GRAPH_IDS = frozenset(
         "memory_id",  # a learner memory row id
         "example_id",  # an evaluation example row id (admin-only, S59)
         "skip",  # evaluation example ids passed over in the review tab (admin-only, S59)
+        # A turn's photos, checked against their learner when the answer is marked (W8);
+        # tests/test_photo_attempts.py sends a stranger's.
+        "photo_ids",
         "offer_id",  # a probe offer (an event row id), checked against its learner (W4)
     }
 )

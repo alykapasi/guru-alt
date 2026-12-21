@@ -46,11 +46,14 @@ from app.learning.mastery_policy import (
     UNSOURCED_REASON,
     MasteryPolicy,
     Stakes,
+    certifiable,
     effective_stakes,
     mastery_policy,
     parse_stakes,
     status_reason,
+    uncertifiable_reason,
 )
+from app.learning.modality import Modality, parse_modality
 from app.learning.tracer import (
     Estimate,
     GlickoEstimator,
@@ -65,7 +68,7 @@ from app.models.source import Chunk, ChunkKC, Source
 
 _SECONDS_PER_DAY = 86_400.0
 
-EVENT_SCHEMA_VERSION = 7
+EVENT_SCHEMA_VERSION = 8
 """Payload shape of an ``observation`` or ``self_report`` event.
 
 1 — score/difficulty/weight/credit and the grader's verdict.
@@ -87,6 +90,8 @@ EVENT_SCHEMA_VERSION = 7
 7 — a ``placement_seed`` or ``transfer_seed`` moves the combined estimate only (W5). Before, it
     was the measured estimate's starting point, so a replay starts an earlier sequence from its
     seed and a later one from the population prior.
+8 — ``evidence`` says what the answer was judged from (``modality``, W8). Earlier rows were all
+    written answers.
 """
 
 SELF_REPORT_EVENT = "self_report"
@@ -105,6 +110,9 @@ Used where the question is about the learner's *action* — did they just see th
 they stuck, did they show up — rather than about what their ability estimate rests on. The
 sites that do ask the latter filter on ``"observation"`` alone, deliberately.
 """
+
+REPORTED_WELL = 0.75
+"""The self-rating that means it went well: "Good" or better, as a flashcard counts it."""
 
 TRANSFER_SEED_EVENT = "transfer_seed"
 """A head start carried over an accepted concept link (S24). A seed, like ``placement_seed``:
@@ -177,6 +185,10 @@ class Observation(BaseModel):
     count as evidence exactly as before — but an answer given straight after being shown how
     is not the unaided demonstration that proves a prerequisite was never the gap. Only
     ``passed_since`` reads it; it is recorded in the payload only when true."""
+
+    modality: Modality = Modality.WRITTEN
+    """What the answer was judged from (W8). For a component shown some other way it is the
+    learner's own account, whatever graded it — see ``record_observation``."""
 
     test_out: bool = False
     """Whether the question was part of a test-out (W5) or the starting probe (W7). Measured evidence like any other; the
@@ -385,19 +397,31 @@ class JudgedAt(NamedTuple):
 
     stakes: Stakes = DEFAULT_STAKES
     unsourced: bool = False
+    modality: Modality = Modality.WRITTEN
+
+    @property
+    def certifiable(self) -> bool:
+        """Whether any amount of evidence may be called mastery here (W6, W8)."""
+        return not self.unsourced and certifiable(self.modality, self.stakes)
 
 
 async def judged_at(
     session: AsyncSession, learner_id: uuid.UUID, kc_ids: Collection[uuid.UUID]
 ) -> dict[uuid.UUID, JudgedAt]:
     """The stakes level each component is judged at (W5): its subject's, or the learner's own
-    choice for that subject; and whether anything stands behind it (W6). A component not found
-    gets the defaults."""
+    choice for that subject; whether anything stands behind it (W6); and what can show it (W8).
+    A component not found gets the defaults."""
     found = dict.fromkeys(kc_ids, JudgedAt())
     if not found:
         return found
     rows = await session.execute(
-        select(KC.id, Subject.stakes, LearnerPreference.value, _unsourced_clause(learner_id))
+        select(
+            KC.id,
+            Subject.stakes,
+            LearnerPreference.value,
+            _unsourced_clause(learner_id),
+            KC.evidence,
+        )
         .join(Topic, Topic.id == KC.topic_id)
         .join(Subject, Subject.id == Topic.subject_id)
         .outerjoin(
@@ -410,9 +434,11 @@ async def judged_at(
         )
         .where(KC.id.in_(list(found)))
     )
-    for kc_id, subject, chosen, unsourced in rows:
+    for kc_id, subject, chosen, unsourced, shown_by in rows:
         found[kc_id] = JudgedAt(
-            effective_stakes(parse_stakes(subject), parse_stakes(chosen)), bool(unsourced)
+            effective_stakes(parse_stakes(subject), parse_stakes(chosen)),
+            bool(unsourced),
+            parse_modality(shown_by),
         )
     return found
 
@@ -457,6 +483,12 @@ class KCStanding(BaseModel):
     # Nothing but the model's own knowledge behind it (W6): it may be moved on from, and is
     # never called mastered until a source attaches.
     unsourced: bool = False
+    # What can show it (W8). A form Guru cannot judge well enough is never called mastered.
+    modality: Modality = Modality.WRITTEN
+
+    @property
+    def certifiable(self) -> bool:
+        return not self.unsourced and certifiable(self.modality, self.stakes)
 
     @property
     def policy(self) -> MasteryPolicy:
@@ -482,18 +514,15 @@ class KCStanding(BaseModel):
             return rollups.KCStatus.UNTESTED
         if self.achieved_at is not None:
             return rollups.KCStatus.MASTERED
-        if (
-            self.ready
-            and not self.unsourced
-            and evidence is not None
-            and evidence.meets(self.policy)
-        ):
+        if self.ready and self.certifiable and evidence is not None and evidence.meets(self.policy):
             return rollups.KCStatus.MASTERED
         return rollups.KCStatus.IN_PROGRESS
 
     def reason(self, evidence: "KCEvidence | None", *, now: datetime) -> str | None:
         """Why this is not mastered yet, in one line (``mastery_policy.status_reason``)."""
         first = evidence.first_unassisted_at if evidence is not None else None
+        if self.achieved_at is None and not certifiable(self.modality, self.stakes):
+            return uncertifiable_reason(self.modality)
         if (
             self.unsourced
             and self.ready
@@ -556,6 +585,7 @@ async def kc_standings(
             inferred_weight=state.inferred_weight,
             stakes=judged[state.kc_id].stakes,
             unsourced=judged[state.kc_id].unsourced,
+            modality=judged[state.kc_id].modality,
         )
         for state in states
     }
@@ -570,6 +600,7 @@ async def kc_standings(
                 achieved_at=None,
                 stakes=judged[kc_id].stakes,
                 unsourced=judged[kc_id].unsourced,
+                modality=judged[kc_id].modality,
             ),
         )
         for kc_id in kc_ids
@@ -625,7 +656,7 @@ async def _record_achievements(
     if not candidates:
         return
     judged = await judged_at(session, learner_id, [state.kc_id for state in candidates])
-    candidates = [state for state in candidates if not judged[state.kc_id].unsourced]
+    candidates = [state for state in candidates if judged[state.kc_id].certifiable]
     evidence = await kc_evidence(session, learner_id, [state.kc_id for state in candidates])
     for state in candidates:
         found = evidence.get(state.kc_id)
@@ -714,6 +745,11 @@ async def record_observation(
     by how much the attempt counts under ``rules`` (:mod:`app.learning.evidence`). One immutable
     ``learning_event`` is written per KC — the replayable, KC-tagged substrate the learner
     profile (§7.8) and DKT (§7.5) consume later.
+
+    An answer that is not in the form a tagged component is shown by (W8) is recorded as
+    self-reported, however it was graded: describing how to do something is the learner's
+    account of it. Decided here because every answer is recorded here. One such component
+    settles it for the whole answer, which can only lose evidence, never invent it.
     """
     if session.info.get("admin_actor_id"):
         states = []
@@ -781,16 +817,16 @@ async def record_observation(
     upstream: list[propagation.Edge] = []
     upstream_names: dict[uuid.UUID, str] = {}
     sources: list[_Source] = []
+    judged: dict[uuid.UUID, JudgedAt] = {}
+    if obs.evidence_kind is not EvidenceKind.SELF_REPORTED:
+        judged = await judged_at(session, obs.learner_id, list(obs.kc_weights))
+        if any(at.modality is not obs.modality for at in judged.values()):
+            obs = obs.model_copy(update={"evidence_kind": EvidenceKind.SELF_REPORTED})
     if obs.evidence_kind is not EvidenceKind.SELF_REPORTED:
         upstream, upstream_names = await _upstream(session, list(obs.kc_weights))
         await _lock_states(
             session, obs.learner_id, set(obs.kc_weights) | {e.prereq for e in upstream}
         )
-    judged = (
-        await judged_at(session, obs.learner_id, list(obs.kc_weights))
-        if obs.evidence_kind is not EvidenceKind.SELF_REPORTED
-        else {}
-    )
     # Ascending id, so two multi-component answers take their row locks in the same order and
     # neither can hold a row the other is waiting on (S34).
     for kc_id, raw_w in sorted(obs.kc_weights.items()):
@@ -832,7 +868,10 @@ async def record_observation(
                         "observed_at": now.isoformat(),
                         "due_at": state.due_at.isoformat() if state.due_at else None,
                         "grading": obs.grading,
-                        "evidence": {"tier": evidence.Tier.SELF_REPORTED},
+                        "evidence": {
+                            "tier": evidence.Tier.SELF_REPORTED,
+                            "modality": obs.modality,
+                        },
                         **_taught_first_payload(obs),
                     },
                 )
@@ -862,6 +901,7 @@ async def record_observation(
                 else None
             ),
             unsourced=judged[kc_id].unsourced,
+            modality=obs.modality,
         )
         capped = evidence.cap_factor(
             rules,
@@ -949,6 +989,7 @@ async def record_observation(
                     # Why `credit` is what it is (W2), and the score the update used.
                     "evidence": {
                         "tier": evidence.Tier.MEASURED,
+                        "modality": obs.modality,
                         "factors": {**counted.factors, "session_cap": capped},
                         "outcome": kc_outcome,
                     },
@@ -1984,6 +2025,26 @@ async def on_a_run(
     return {kc_id for kc_id in rows if kc_id is not None}
 
 
+async def reported_well(
+    session: AsyncSession, learner_id: uuid.UUID, kc_ids: Collection[uuid.UUID]
+) -> set[uuid.UUID]:
+    """Which of these the learner last said went well (W8). Only their word: it lets a plan move
+    past what Guru cannot check, and nothing that decides mastery reads it."""
+    if not kc_ids:
+        return set()
+    rows = await session.execute(
+        select(LearningEvent.kc_id, LearningEvent.payload["score"].astext.cast(Float))
+        .distinct(LearningEvent.kc_id)
+        .where(
+            LearningEvent.learner_id == learner_id,
+            LearningEvent.kc_id.in_(kc_ids),
+            LearningEvent.event_type == SELF_REPORT_EVENT,
+        )
+        .order_by(LearningEvent.kc_id, _observed_when().desc(), LearningEvent.id.desc())
+    )
+    return {kc_id for kc_id, score in rows if kc_id is not None and score >= REPORTED_WELL}
+
+
 async def got_last_right(
     session: AsyncSession, learner_id: uuid.UUID, kc_id: uuid.UUID, *, threshold: float
 ) -> bool:
@@ -2434,6 +2495,17 @@ async def _transfer_due(
         when = naive_utc(state.last_seen_at) + timedelta(days=min_days)
         if when <= now_naive:
             candidates.append((when, state))
+    if candidates:
+        # A setting is a property of a written question. A task done again is asked for
+        # somewhere new by its own retention check (W8), which nothing can verify.
+        done = set(
+            await session.scalars(
+                select(KC.id).where(
+                    KC.id.in_([s.kc_id for _, s in candidates]), KC.evidence != Modality.WRITTEN
+                )
+            )
+        )
+        candidates = [c for c in candidates if c[1].kc_id not in done]
     candidates.sort(key=lambda c: c[0])
     candidates = candidates[:cap]
     evidence = await kc_evidence(session, learner_id, [s.kc_id for _, s in candidates])

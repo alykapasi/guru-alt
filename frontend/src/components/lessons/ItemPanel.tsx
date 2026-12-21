@@ -1,9 +1,10 @@
 import { Link, useNavigate } from "react-router-dom";
-import { CircleCheck, RotateCcw, Sprout } from "lucide-react";
+import { CircleCheck, NotebookPen, RotateCcw, Sprout } from "lucide-react";
 import { useCreateConversation, useKC, useLessonPlan } from "../../api/hooks";
 import { RichText } from "../content/RichText";
 import { FlashcardPanel } from "./FlashcardPanel";
 import { GroundingNote } from "./GroundingNote";
+import { PerformancePanel } from "./PerformancePanel";
 import type { ItemEvent } from "../../api/sse";
 
 // The workflow's "mastered" detail means this one item was graded correct, ending the round
@@ -12,6 +13,7 @@ import type { ItemEvent } from "../../api/sse";
 // need accumulated evidence across items). Copy here must stay honest about that distinction.
 const DETAIL_COPY: Record<string, { label: string; icon: typeof Sprout }> = {
   mastered: { label: "Correct — nice work!", icon: Sprout },
+  reported: { label: "Noted, and not counted as shown", icon: NotebookPen },
   capped: { label: "Good effort — we'll revisit this soon", icon: RotateCcw },
 };
 
@@ -51,6 +53,7 @@ export function ItemPanel({
   item,
   detail,
   onRate,
+  onSendPhotos,
   ratingDisabled = false,
   finished = false,
   subjectId = null,
@@ -59,6 +62,7 @@ export function ItemPanel({
   item: ItemEvent | null;
   detail: string | null;
   onRate: (rating: number) => void;
+  onSendPhotos: (photoIds: string[]) => void;
   /** The round is over — graded, skipped, or found finished on reopening. */
   finished?: boolean;
   /** The session's subject, where the next question comes from. */
@@ -97,6 +101,14 @@ export function ItemPanel({
                 <FlashcardPanel
                   key={item.id}
                   item={item}
+                  onRate={onRate}
+                  disabled={ratingDisabled}
+                />
+              ) : item.item_type === "performance" && !finished ? (
+                <PerformancePanel
+                  key={item.id}
+                  item={item}
+                  onSendPhotos={onSendPhotos}
                   onRate={onRate}
                   disabled={ratingDisabled}
                 />

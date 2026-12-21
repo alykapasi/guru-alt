@@ -14,6 +14,10 @@ const PASSED_OVER: Record<string, { label: string; why: string }> = {
     label: "Moved on",
     why: "You kept getting this right on your own, so your plan moved on.",
   },
+  reported: {
+    label: "Moved on",
+    why: "You said this went well. Guru can't check it yet, so it isn't counted as mastered.",
+  },
 };
 
 type LessonStep = components["schemas"]["LessonStepRead"];

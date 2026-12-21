@@ -131,7 +131,7 @@ Code never names a model. It asks for a **role**; the registry resolves the role
 | `FAST` | High-volume cheap work (KC tagging, classification) | `ollama:llama3.2` |
 | `SMART` | Default tutoring, grading, notes | `ollama:llama3.2` |
 | `GENIUS` | Hardest reasoning | `ollama:llama3.2` |
-| `VISION` | OCR of scanned pages / video frames — **must be multimodal** | `ollama:llama3.2-vision` |
+| `VISION` | OCR of scanned pages / video frames, and marking photos of hands-on tasks (W8) — **must be multimodal** | `ollama:llama3.2-vision` |
 | `EMBED` | Embeddings — dimension must match `GURU_EMBED_DIM` | `ollama:nomic-embed-text` |
 
 **Run fully local (default):**

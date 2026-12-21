@@ -809,7 +809,7 @@ async def test_a_re_asked_flashcard_adds_nothing_to_the_transcript(
     async def _card(*_args: object, **_kwargs: object) -> Item:
         return card
 
-    monkeypatch.setattr("app.services.workflow.short_answer_item_for_kc", _card)
+    monkeypatch.setattr("app.services.workflow.check_item_for_kc", _card)
     llm = fake_llm_client(script=[FakeTurn(text=PRESENT)])
     await _drain(db_session, llm, conv, user_content="let's practice")
 

@@ -490,6 +490,67 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/attempt-photos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Photos
+         * @description Every photo this learner has sent and not removed, newest first.
+         */
+        get: operations["list_photos_api_v1_attempt_photos_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/attempt-photos/{photo_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove Photo
+         * @description Delete the picture. What it was marked as stays, like any other answer.
+         */
+        delete: operations["remove_photo_api_v1_attempt_photos__photo_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/attempt-photos/{photo_id}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Photo File
+         * @description The picture as it is kept. Reachable while an account is waiting to be deleted, like
+         *     every other file in the export.
+         */
+        get: operations["photo_file_api_v1_attempt_photos__photo_id__file_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/dev-login": {
         parameters: {
             query?: never;
@@ -1054,6 +1115,27 @@ export interface paths {
         put?: never;
         /** Answer Item */
         post: operations["answer_item_api_v1_items__item_id__answer_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/items/{item_id}/photos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Photo
+         * @description Add a photo to the attempt at this task. It is re-encoded, which removes its location and
+         *     camera details. A photo that was already marked is refused: 409.
+         */
+        post: operations["add_photo_api_v1_items__item_id__photos_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2819,6 +2901,28 @@ export interface components {
             note?: string | null;
         };
         /**
+         * AttemptPhotoRead
+         * @description A photo sent as the answer to a hands-on task (W8).
+         */
+        AttemptPhotoRead: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** File Path */
+            file_path: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Item Id */
+            item_id: string | null;
+            /** Marked */
+            marked: boolean;
+        };
+        /**
          * BeliefRead
          * @description One belief behind a dimension (W4): where it sits and how sure Guru is of it. ``mean``
          *     is a share per category for a categorical belief.
@@ -2835,6 +2939,11 @@ export interface components {
             };
             /** Uncertainty */
             uncertainty: number;
+        };
+        /** Body_add_photo_api_v1_items__item_id__photos_post */
+        Body_add_photo_api_v1_items__item_id__photos_post: {
+            /** File */
+            file: string;
         };
         /** Body_upload_source_api_v1_sources_upload_post */
         Body_upload_source_api_v1_sources_upload_post: {
@@ -2857,6 +2966,8 @@ export interface components {
              * @enum {string}
              */
             mode: "chat" | "agentic" | "workflow";
+            /** Photo Ids */
+            photo_ids?: string[] | null;
             /** Rating */
             rating?: number | null;
             /**
@@ -2912,12 +3023,27 @@ export interface components {
             /** Correct */
             correct: boolean;
             /**
+             * Criteria
+             * @default []
+             */
+            criteria: components["schemas"]["Criterion"][];
+            /**
              * Item Id
              * Format: uuid
              */
             item_id: string;
+            /**
+             * Recorded
+             * @default true
+             */
+            recorded: boolean;
             /** Score */
             score: number;
+            /**
+             * Self Reported
+             * @default false
+             */
+            self_reported: boolean;
         };
         /**
          * ChoiceStatement
@@ -3166,6 +3292,20 @@ export interface components {
          * @enum {string}
          */
         Coverage: "cited" | "retrieved_not_cited" | "none";
+        /**
+         * Criterion
+         * @description One thing the grader was asked to check, and what it saw.
+         */
+        Criterion: {
+            /** Criterion */
+            criterion: string;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+            verdict: components["schemas"]["Verdict"];
+        };
         /** CurriculumRequest */
         CurriculumRequest: {
             /** Change */
@@ -3570,6 +3710,11 @@ export interface components {
             /** Estimates */
             estimates: components["schemas"]["KCEstimateRead"][];
             probe?: components["schemas"]["ProbeOfferRead"] | null;
+            /**
+             * Recorded
+             * @default true
+             */
+            recorded: boolean;
             /** Score */
             score: number;
             test_out?: components["schemas"]["TestOutRead"] | null;
@@ -3821,7 +3966,7 @@ export interface components {
          * @description The kinds of assessment item. The first three grade deterministically.
          * @enum {string}
          */
-        ItemType: "mcq" | "cloze" | "fill_blank" | "short" | "long" | "flashcard";
+        ItemType: "mcq" | "cloze" | "fill_blank" | "short" | "long" | "flashcard" | "performance";
         /** KCCoverageRead */
         KCCoverageRead: {
             /** Chunk Count */
@@ -3850,14 +3995,20 @@ export interface components {
          * @description A KC plus its inbound prerequisite edges and what stands behind it.
          */
         KCDetail: {
+            /** Criteria */
+            criteria?: string[] | null;
             /** Description */
             description: string | null;
+            /** @default written */
+            evidence: components["schemas"]["Modality"];
             grounding?: components["schemas"]["GroundingRead"] | null;
             /**
              * Id
              * Format: uuid
              */
             id: string;
+            /** Judged */
+            readonly judged: boolean;
             /** Name */
             name: string;
             /**
@@ -3956,13 +4107,19 @@ export interface components {
         };
         /** KCRead */
         KCRead: {
+            /** Criteria */
+            criteria?: string[] | null;
             /** Description */
             description: string | null;
+            /** @default written */
+            evidence: components["schemas"]["Modality"];
             /**
              * Id
              * Format: uuid
              */
             id: string;
+            /** Judged */
+            readonly judged: boolean;
             /** Name */
             name: string;
             /** Slug */
@@ -4400,6 +4557,11 @@ export interface components {
             /** Role */
             role: string;
         };
+        /**
+         * Modality
+         * @enum {string}
+         */
+        Modality: "written" | "photo" | "audio" | "video" | "timed";
         /**
          * NoteEditRequest
          * @description A learner's exact Markdown, optionally adopting the generated display.
@@ -5562,6 +5724,11 @@ export interface components {
             type: string;
         };
         /**
+         * Verdict
+         * @enum {string}
+         */
+        Verdict: "met" | "not_met" | "unclear";
+        /**
          * WithdrawRequest
          * @description Unlisting a published subject, with the reason recorded.
          */
@@ -6323,6 +6490,86 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SubjectRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_photos_api_v1_attempt_photos_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttemptPhotoRead"][];
+                };
+            };
+        };
+    };
+    remove_photo_api_v1_attempt_photos__photo_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                photo_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    photo_file_api_v1_attempt_photos__photo_id__file_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                photo_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
@@ -7240,6 +7487,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GradeRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_photo_api_v1_items__item_id__photos_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_add_photo_api_v1_items__item_id__photos_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttemptPhotoRead"];
                 };
             };
             /** @description Validation Error */

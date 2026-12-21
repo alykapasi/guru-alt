@@ -152,6 +152,8 @@ def plan_note(
             parts.append(f"Aim at a {difficulty.band(context.target_difficulty)} level.")
         if context.preferred_item_type is not None:
             parts.append(f"Preferred item type: {context.preferred_item_type}.")
+    if context.skill_note:
+        parts.append(context.skill_note)
     return " ".join(parts)
 
 

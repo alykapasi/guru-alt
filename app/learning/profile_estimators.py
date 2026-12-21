@@ -761,11 +761,16 @@ and the belief stays responsive. Uncalibrated."""
 
 
 async def _item_types(session: AsyncSession, item_ids: Iterable[str]) -> dict[str, str]:
-    """``{item_id: item_type}`` for the items that still exist."""
+    """``{item_id: item_type}`` for the questions that still exist. A task to do (W8) is not a
+    format to choose between: the component decides it."""
     ids = {uuid.UUID(i) for i in item_ids}
     if not ids:
         return {}
-    rows = await session.execute(select(Item.id, Item.item_type).where(Item.id.in_(ids)))
+    rows = await session.execute(
+        select(Item.id, Item.item_type).where(
+            Item.id.in_(ids), Item.item_type != ItemType.PERFORMANCE
+        )
+    )
     return {str(item_id): item_type for item_id, item_type in rows.all()}
 
 
@@ -801,6 +806,7 @@ async def _attempts_for_retention(session: AsyncSession, learner_id: uuid.UUID) 
             LearningEvent.learner_id == learner_id,
             LearningEvent.event_type == "observation",
             LearningEvent.created_at >= since,
+            Item.item_type != ItemType.PERFORMANCE,
         )
     )
     attempts = []

@@ -27,10 +27,16 @@ class NothingToAsk(Exception):
     """No gradable question exists for the component and none could be made."""
 
 
+class NotTestable(Exception):
+    """The component is shown by doing it (W8), so there is no question that could test it."""
+
+
 async def next_question(
     session: AsyncSession, llm: LLMClient, *, learner_id: uuid.UUID, kc: KC
 ) -> tuple[Step, Item]:
     """The question to answer now, starting a run if none is open. Commits."""
+    if session_runner.is_performed(kc):
+        raise NotTestable
     now = datetime.now(UTC)
     kc_id = kc.id
     latest = await testing_out.latest_for_kc(session, learner_id, kc_id)

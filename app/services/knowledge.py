@@ -16,6 +16,7 @@ from sqlalchemy import and_, delete, func, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.learning import prerequisites
+from app.learning.modality import parse_criteria, parse_modality
 from app.models.knowledge import KC, Concept, KCEdge, Subject, Topic
 from app.models.learning import LearnerKCState
 from app.models.lesson_plan import LessonPlan
@@ -370,6 +371,8 @@ async def create_subject_with_graph(
                 name=kc_name,
                 description=kc_desc,
                 concept_id=concept.id if concept else None,
+                evidence=parse_modality(kc_data.get("evidence")),
+                criteria=parse_criteria(kc_data.get("criteria")) or None,
             )
             session.add(kc)
             # `key` is assigned by curriculum parsing and carried through the review step.

@@ -9,12 +9,18 @@ from pydantic import BaseModel
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import CurrentLearner, LLMClientDep, SessionDep
+from app.api.deps import BlobStoreDep, CurrentLearner, LLMClientDep, SessionDep
 from app.core.config import get_settings
 from app.learning import testing_out
 from app.learning.grading import InvalidResponse, SelfGradeError
 from app.learning.rubric_grading import RubricGradingError
-from app.models.assessment import AUTO_GRADABLE, RUBRIC_GRADABLE, SELF_GRADABLE, ItemType
+from app.models.assessment import (
+    AUTO_GRADABLE,
+    RUBRIC_GRADABLE,
+    SELF_GRADABLE,
+    EvidenceKind,
+    ItemType,
+)
 from app.schemas.assessment import (
     AnswerSubmit,
     GradeRead,
@@ -36,8 +42,8 @@ from app.services import testing_out as testing_out_svc
 
 log = structlog.get_logger(__name__)
 
-GRADABLE = AUTO_GRADABLE | RUBRIC_GRADABLE | SELF_GRADABLE
-"""Every item type the answer loop can grade: objective, open (rubric), and self-rated."""
+GRADABLE = AUTO_GRADABLE | RUBRIC_GRADABLE | SELF_GRADABLE | {ItemType.PERFORMANCE}
+"""Every item type the answer loop can grade: objective, open (rubric), self-rated, and done."""
 
 router = APIRouter(tags=["assessment"])
 
@@ -73,6 +79,7 @@ async def answer_item(
     session: SessionDep,
     learner: CurrentLearner,
     llm: LLMClientDep,
+    blobstore: BlobStoreDep,
 ):
     # Scoped like the read: answering another learner's private item would write a mastery
     # observation from a question nobody vouched for (S33).
@@ -88,7 +95,9 @@ async def answer_item(
     item_type, learner_id = ItemType(item.item_type), learner.id
     started = datetime.now(UTC)
     try:
-        result, states = await svc.answer_item(session, learner.id, item, submission, llm=llm)
+        result, states = await svc.answer_item(
+            session, learner.id, item, submission, llm=llm, blobs=blobstore
+        )
     except (InvalidResponse, SelfGradeError) as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
     except RubricGradingError as exc:
@@ -109,6 +118,8 @@ async def answer_item(
     probe = (
         await _probe_offer(session, learner_id, item_type, result.score, estimates)
         if step is None
+        and result.recorded
+        and result.evidence_kind is not EvidenceKind.SELF_REPORTED
         else None
     )
     return GradeRead(
@@ -119,6 +130,7 @@ async def answer_item(
         component_scores=result.component_scores,
         diagnoses=result.diagnoses,
         probe=probe,
+        recorded=result.recorded,
         test_out=_test_out_read(step) if step is not None else None,
     )
 
@@ -155,6 +167,10 @@ async def test_out(
     _, kc = await knowledge_svc.require_visible_kc(session, kc_id, learner.id)
     try:
         step, item = await testing_out_svc.next_question(session, llm, learner_id=learner.id, kc=kc)
+    except testing_out_svc.NotTestable as exc:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "This is shown by doing it. Practise it instead."
+        ) from exc
     except testing_out_svc.NothingToAsk as exc:
         raise HTTPException(
             status.HTTP_502_BAD_GATEWAY, "could not make a question; please retry"

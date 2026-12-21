@@ -104,8 +104,44 @@ _CURRICULUM_KCS = (
 )
 
 
+# Something to do rather than know (W8): one component to understand, then one shown by a photo.
+_EGG_CURRICULUM = {
+    "subject_name": "Poach an egg",
+    "subject_description": "Poaching an egg with a set white and a runny yolk.",
+    "topics": [
+        {
+            "name": "Poaching",
+            "description": "From the water to the plate.",
+            "kcs": [
+                {
+                    "name": "How heat sets an egg",
+                    "description": "Why the white sets before the yolk.",
+                    "requires": [],
+                    "evidence": "written",
+                    "criteria": [],
+                },
+                {
+                    "name": "Poach one egg",
+                    "description": "Poach an egg, lift it out and cut it open.",
+                    "requires": ["How heat sets an egg"],
+                    "evidence": "photo",
+                    "criteria": ["The white is fully set", "The yolk is still runny"],
+                },
+            ],
+        }
+    ],
+}
+
+
+def _goal_gate(prompt: str) -> str:
+    """The plain fake's sentence, except for the one goal a journey needs to keep."""
+    return "Poach an egg with a runny yolk." if "egg" in prompt else FakeProvider()._reply
+
+
 def _curriculum(prompt: str) -> str:
     goal = _labelled(prompt, "Goal:") or "An unnamed subject"
+    if "egg" in goal:
+        return json.dumps(_EGG_CURRICULUM)
 
     def kc(entry: tuple[str, str, tuple[str, ...]]) -> dict[str, object]:
         name, description, requires = entry
@@ -307,6 +343,21 @@ def _grade_components(prompt: str) -> str:
     )
 
 
+def _photo_check(prompt: str) -> str:
+    """Everything met but the last criterion, so a journey sees both answers in one photo."""
+    listed = _numbered(prompt)
+    return json.dumps(
+        {
+            "criteria": [
+                {"n": n, "note": "It has gone firm.", "verdict": "not_met"}
+                if n == listed[-1]
+                else {"n": n, "note": "No clear parts are left.", "verdict": "met"}
+                for n in listed
+            ]
+        }
+    )
+
+
 # --- notes ------------------------------------------------------------------------------------
 
 
@@ -345,6 +396,7 @@ def _lesson(system: str) -> str:
 # Markers are chosen to identify one caller each. The two graders share an opening sentence, so
 # neither is matched on it: they are told apart by the clause that differs.
 SHAPES: tuple[Shape, ...] = (
+    Shape("goal gate", "helping a learner turn a rough idea into a clear", _goal_gate),
     Shape("curriculum", "expert curriculum designer", _curriculum),
     Shape("outline", "You map out what someone wants to learn", _outline),
     Shape("branch", "You break one branch of a larger subject", _branch),
@@ -356,6 +408,7 @@ SHAPES: tuple[Shape, ...] = (
     Shape("criteria", "marking criteria for a question a tutor has already asked", _criteria),
     Shape("per-component grade", "several numbered knowledge components", _grade_components),
     Shape("grade", "against the question and rubric", _grade),
+    Shape("photo check", "You check photos of something a learner made or did", _photo_check),
     Shape("intent", "Classify what the learner's reply does about that question", _intent),
     Shape("note distill", "You maintain a learner's personal study notes", _note_distill),
     Shape("lesson", "Lay the lesson out in blocks", _lesson, reads="system"),

@@ -18,6 +18,7 @@ from sqlalchemy import (
     text,
     true,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.db import Base
@@ -195,6 +196,12 @@ class KC(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     # What good sources disagree about here, naming the positions (W6). NULL when nothing found
     # so far is in dispute.
     contested: Mapped[str | None] = mapped_column(Text, default=None)
+
+    # What can show it (W8): an ``app.learning.modality.Modality`` value. Only an answer in this
+    # form is evidence of ability; anything else is the learner's own account.
+    evidence: Mapped[str] = mapped_column(server_default="written", default="written")
+    # What an observer would check in an attempt at a hands-on component. NULL for a written one.
+    criteria: Mapped[list[str] | None] = mapped_column(JSONB, default=None)
 
     topic: Mapped["Topic"] = relationship(back_populates="kcs")
 

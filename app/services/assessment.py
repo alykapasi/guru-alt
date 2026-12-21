@@ -24,7 +24,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.learning import mastery, rubric_grading, testing_out
+from app.learning import mastery, photo_grading, rubric_grading, testing_out
 from app.learning.diagnosis import Diagnosis
 from app.learning.grading import (
     GradeResult,
@@ -35,6 +35,7 @@ from app.learning.grading import (
 )
 from app.learning.item_presentation import public_presentation
 from app.learning.mastery import Observation
+from app.learning.modality import Modality, criteria_of, parse_criteria
 from app.learning.turn_read import ReadContext, TurnRead
 from app.llm import LLMClient
 from app.llm.attribution import metered
@@ -52,10 +53,11 @@ from app.models.assessment import (
 from app.models.knowledge import KC, Subject, Topic
 from app.models.learning import LearnerKCState, LearningEvent
 from app.schemas.assessment import AnswerSubmit, ItemCreate, ItemKCRead, ItemRead
+from app.services import attempt_photos, grading_history
 from app.services import decisions as decisions_svc
-from app.services import grading_history
 from app.services import knowledge as knowledge_svc
 from app.services import lesson_plan as lesson_plan_svc
+from app.storage.base import BlobNotFound, BlobStore
 
 log = structlog.get_logger(__name__)
 
@@ -360,6 +362,7 @@ async def answer_item(
     taught_first: bool = False,
     diagnostic: bool = False,
     read: TurnRead | None = None,
+    blobs: BlobStore | None = None,
 ) -> tuple[GradeResult, Sequence[LearnerKCState]]:
     """Grade an item — deterministically or by rubric — and trace the result atomically.
 
@@ -386,6 +389,9 @@ async def answer_item(
 
     ``read`` is a Jev turn read the caller already started (the conversational check shares one
     with its intent gate, S81). Without one, grading starts its own if the question is on.
+
+    ``blobs`` is where an attempt's photos are read from (W8); without it they cannot be marked.
+    A result whose ``recorded`` is false was not an attempt, and nothing was written for it.
     """
     if await get_item_for(session, item.id, learner_id=learner_id) is None:
         raise InvalidResponse("item not found")
@@ -409,12 +415,16 @@ async def answer_item(
             is not None
         ):
             raise InvalidResponse("attempt id belongs to another actor; submit a new attempt id")
-    result = await _grade(session, learner_id, item, submission, llm=llm, read=read)
+    result = await _grade(session, learner_id, item, submission, llm=llm, read=read, blobs=blobs)
     # What this grade was measured against, frozen (S56). Written on this session, so it
     # commits with the observation or not at all.
     grading = await grading_history.record(
         session, learner_id, item, await _components_of(session, item), result
     )
+    if not result.recorded:
+        # The photo did not show enough to mark (W8). Not an attempt: the learner sends another.
+        return result, await _states_for(session, learner_id, kc_weights)
+    attempt_id = submission.attempt_id or uuid.uuid4()
     prior_attempts = await mastery.recent_attempts_at_item(session, learner_id, item.id)
     # Part of a test-out (W5)? Recorded in this transaction, so the run cannot get ahead of the
     # evidence.
@@ -448,12 +458,13 @@ async def answer_item(
         # Counted server-side rather than trusted from the client: it is the learner's own
         # history that decides whether this is a fresh demonstration or a re-run.
         prior_attempts=prior_attempts,
-        attempt_id=submission.attempt_id,
+        attempt_id=attempt_id,
         correct=result.correct,
         detail=result.detail,
         # From the grader, not the request: `AnswerSubmit` has no such field, so a client
         # cannot claim its self-rating was a demonstration.
         evidence_kind=result.evidence_kind,
+        modality=result.modality,
         taught_first=taught_first,
         grading=grading,
         test_out=step is not None or diagnostic,
@@ -464,6 +475,8 @@ async def answer_item(
         # outside, the loser of a real double-submission got a 500 while the sequential retry
         # path — which never reaches the flush — worked, so nothing short of two connections
         # could see it (S58).
+        if result.modality is Modality.PHOTO:
+            await attempt_photos.claim(session, learner_id, _photo_ids(submission), attempt_id)
         await mastery.DEFAULT_TRACER.update(session, observation)
         await session.commit()
     except IntegrityError:
@@ -657,6 +670,45 @@ async def _components_of(session: AsyncSession, item: Item) -> list[rubric_gradi
     ]
 
 
+def _photo_ids(submission: AnswerSubmit) -> list[uuid.UUID]:
+    raw = submission.response.get("photo_ids")
+    try:
+        ids = [uuid.UUID(str(i)) for i in raw] if isinstance(raw, list) else []
+    except ValueError:
+        ids = []
+    if not ids or len(set(ids)) > photo_grading.MAX_PHOTOS:
+        raise InvalidResponse(f"send between 1 and {photo_grading.MAX_PHOTOS} photos")
+    return list(dict.fromkeys(ids))
+
+
+async def _grade_photos(
+    session: AsyncSession,
+    learner_id: uuid.UUID,
+    item: Item,
+    submission: AnswerSubmit,
+    *,
+    llm: LLMClient,
+    blobs: BlobStore | None,
+) -> GradeResult:
+    """Mark a hands-on task from its photos (W8), criterion by criterion."""
+    if blobs is None or session.info.get("admin_actor_id"):
+        # An administrator's visit leaves no evidence, and must not use up the learner's photo.
+        raise InvalidResponse("photos cannot be marked here")
+    task, key = item.stem, item.answer_key or {}
+    try:
+        photos = await attempt_photos.unmarked(session, learner_id, _photo_ids(submission))
+        pictures = [await blobs.get(photo.blob_key) for photo in photos if photo.blob_key]
+    except BlobNotFound as exc:
+        raise InvalidResponse("One of those photos is no longer there. Add it again.") from exc
+    result, _usage = await photo_grading.grade_photos(
+        llm,
+        task=task,
+        criteria=criteria_of(task, parse_criteria(key.get("criteria"))),
+        photos=pictures,
+    )
+    return result
+
+
 @metered("practice_grading", learner="learner_id")
 async def _grade(
     session: AsyncSession,
@@ -666,6 +718,7 @@ async def _grade(
     *,
     llm: LLMClient,
     read: TurnRead | None = None,
+    blobs: BlobStore | None = None,
 ) -> GradeResult:
     """Route to deterministic or LLM rubric grading (the client records the rubric call)."""
     item_type = ItemType(item.item_type)
@@ -673,6 +726,10 @@ async def _grade(
         return auto_grade(item_type, item.answer_key or {}, submission.response)
     if item_type in SELF_GRADABLE:
         return grade_flashcard(submission.response)
+    if item_type is ItemType.PERFORMANCE:
+        if "photo_ids" not in submission.response:
+            return grade_flashcard(submission.response)  # their own word for how it went
+        return await _grade_photos(session, learner_id, item, submission, llm=llm, blobs=blobs)
     if item_type in RUBRIC_GRADABLE:
 
         async def smart() -> GradeResult:

@@ -48,7 +48,7 @@ function renderPanel(item: ItemEvent, onRate = vi.fn()) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const wrap = (i: ItemEvent) => (
     <QueryClientProvider client={queryClient}>
-      <ItemPanel item={i} detail={null} onRate={onRate} />
+      <ItemPanel item={i} detail={null} onSendPhotos={vi.fn()} onRate={onRate} />
     </QueryClientProvider>
   );
   const utils = render(wrap(item));
@@ -127,6 +127,7 @@ describe("after a round ends", () => {
                   detail="mastered"
                   finished
                   subjectId="s-1"
+                  onSendPhotos={vi.fn()}
                   onRate={vi.fn()}
                 />
               }

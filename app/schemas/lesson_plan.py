@@ -57,7 +57,8 @@ class LessonStepRead(BaseModel):
     # A provisional component (S24): practice asks before it explains.
     check_first: bool = False
     # Why a new step was skipped as probably known (W7): "placed" by the starting probe, or
-    # "easy" after a run of unaided passes. Not a claim of mastery.
+    # "easy" after a run of unaided passes, or "reported" when the learner says a skill Guru has
+    # no way to check went well (W8). Not a claim of mastery.
     passed_over: str | None = None
     # Offer the learner a test-out of this component (W5, W7).
     offer_test_out: bool = False

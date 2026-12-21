@@ -216,6 +216,12 @@ See MASTERPLAN §7 for the full decision table + rationale. The load-bearing one
   never produces a failing grade. Each question is off / shadow / live on its own and goes live
   only after a person reads `uv run poe decision-report`. `app/llm/decisions.py` is the only
   SDK importer. See [docs/RUNBOOK.md](docs/RUNBOOK.md) §14.
+- **A skill is shown by doing it** (W8, V24) — a component says what can show it
+  (`app/learning/modality.py`); `record_observation` records any other answer about it as a
+  self-report, whatever graded it. A photo is marked criterion by criterion at half weight, an
+  unclear one is not marked at all, and a `safety` skill is never called mastered until the
+  grader for its form has measured agreement of 0.8. Audio, video and timed skills are taught and
+  labelled as unchecked. Never raise a value in `QUALITY` without that measurement.
 - **Accessible at phone width** (S53) — one breakpoint (`WIDE_QUERY`, 1024 px); below it side
   panels are native modal sheets (`SidePanel`), so focus, Escape and the backdrop come from the
   browser. Every screen a journey reaches is scanned by axe, and serious or critical violations

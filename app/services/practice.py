@@ -27,13 +27,14 @@ for everything else the frontend needs to survive a reload.
 import uuid
 from dataclasses import dataclass
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent import checkpointing
 from app.learning.conversation_evidence import TurnIntent
 from app.learning.turn_read import ReadContext
 from app.llm.registry import LLMClient
-from app.models.assessment import Item
+from app.models.assessment import Item, ItemType
 from app.models.chat import Conversation, ConversationPhase
 from app.services import assessment as assessment_svc
 from app.services import decisions as decisions_svc
@@ -84,6 +85,12 @@ async def classify_paused_message(
             learner_id=learner_id, conversation_id=conversation.id, item_id=item.id
         ),
     )
+
+
+async def is_performance(session: AsyncSession, item_id: uuid.UUID) -> bool:
+    """Whether the paused question is a task to do (W8), which words cannot answer."""
+    kind = await session.scalar(select(Item.item_type).where(Item.id == item_id))
+    return kind == ItemType.PERFORMANCE
 
 
 async def pause(

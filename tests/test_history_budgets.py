@@ -38,6 +38,8 @@ def small_bounds(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "profile_event_window", 100)
     monkeypatch.setattr(settings, "profile_message_window", 50)
     monkeypatch.setattr(paths, "MEMORY_PAGE", 10)
+    # The seeded vectors are random, so under the real floor a run could match none by chance.
+    monkeypatch.setattr(settings, "memory_retrieval_max_distance", 2.0)
 
 
 async def _seeded(session: AsyncSession, scale: int):

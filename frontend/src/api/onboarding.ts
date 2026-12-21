@@ -23,6 +23,9 @@ export interface KCProposal {
    * Renaming a KC is safe (edges reference keys, not names), and deleting one leaves a
    * dangling reference that the backend drops rather than failing the commit. */
   requires?: string[];
+  /** How a learner shows they have it, and what would be checked (W8). Carried like `requires`. */
+  evidence?: string;
+  criteria?: string[];
 }
 
 export interface TopicProposal {
