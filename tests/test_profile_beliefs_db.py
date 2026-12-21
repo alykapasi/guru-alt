@@ -580,8 +580,16 @@ def _mcq(kc_id: uuid.UUID) -> dict:
     }
 
 
+@pytest.fixture
+def question_writer() -> Iterator[None]:
+    reply = json.dumps({"stem": "Explain why 2 + 2 is 4."})
+    app.dependency_overrides[get_llm_client] = lambda: fake_llm_client(reply=reply)
+    yield
+    app.dependency_overrides.pop(get_llm_client, None)
+
+
 async def test_a_failed_answer_carries_the_offer_and_accepting_opens_the_probe(
-    api_client: AsyncClient, db_session: AsyncSession
+    api_client: AsyncClient, db_session: AsyncSession, question_writer: None
 ) -> None:
     prereq, blocked = await _kcs(db_session)
     db_session.add(KCEdge(prereq_kc_id=prereq.id, kc_id=blocked.id))
