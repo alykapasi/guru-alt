@@ -4,6 +4,8 @@ import uuid
 
 from pydantic import BaseModel
 
+from app.learning.rollup import KCStatus
+
 
 class KCMasteryRead(BaseModel):
     """One component's estimate, and whether the learner has ever been assessed on it.
@@ -34,6 +36,15 @@ class KCMasteryRead(BaseModel):
     # practised in (S14), and which one. Evidence only: not required for mastery.
     transfer_shown: bool = False
     transfer_setting: str | None = None
+    # Where the component stands (W3). ``untested`` and ``in_progress`` are different states:
+    # one has no evidence, the other has evidence below the bar. ``inferred`` has no answers
+    # here, only what answers elsewhere suggest — shown as a guess, never as a measurement.
+    status: KCStatus = KCStatus.UNTESTED
+    # Measured and inferred evidence together. ``ability``/``uncertainty`` above stay the
+    # measured estimate mastery is decided on; these are None until something was inferred.
+    combined_ability: float | None = None
+    combined_uncertainty: float | None = None
+    inferred_weight: float = 0.0
 
 
 class TopicMasteryRead(BaseModel):
@@ -46,6 +57,10 @@ class TopicMasteryRead(BaseModel):
     mastered: bool
     assessed_kcs: int
     total_kcs: int
+    # The fraction of components measured, and how many are in each state (W3): what the
+    # estimate above rests on.
+    coverage: float = 0.0
+    status_counts: dict[KCStatus, int] = {}
     kcs: list[KCMasteryRead]
 
 
@@ -56,6 +71,8 @@ class SubjectMasteryRead(BaseModel):
     mastered: bool
     assessed_kcs: int
     total_kcs: int
+    coverage: float = 0.0
+    status_counts: dict[KCStatus, int] = {}
     topics: list[TopicMasteryRead]
 
 

@@ -18,6 +18,7 @@ from sqlalchemy import ColumnElement, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
+from app.learning import mastery
 from app.learning.profile_estimators import (
     DIMENSION_SPECS,
     DimensionEstimate,
@@ -39,7 +40,12 @@ async def _load_events(session: AsyncSession, learner_id: uuid.UUID) -> list[Lea
     rows = (
         await session.scalars(
             select(LearningEvent)
-            .where(LearningEvent.learner_id == learner_id)
+            .where(
+                LearningEvent.learner_id == learner_id,
+                # Not something the learner did: one answer can write several (W3), which
+                # would shrink the window without adding anything the profile reads.
+                LearningEvent.event_type != mastery.INFERENCE_EVENT,
+            )
             .order_by(LearningEvent.created_at.desc(), LearningEvent.id.desc())
             .limit(get_settings().profile_event_window)
         )
