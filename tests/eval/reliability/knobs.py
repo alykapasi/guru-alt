@@ -86,6 +86,48 @@ KNOBS: list[Knob] = [
         settled_by="the bound above which unassisted transfer tasks are actually passed",
     ),
     Knob(
+        id="mastery.curiosity_bar",
+        where="app.learning.mastery_policy.CURIOSITY_BAR",
+        value=0.25,
+        governs="the mastery bar in a subject studied for curiosity",
+        settled_by="the bound above which unassisted transfer tasks are actually passed",
+    ),
+    Knob(
+        id="mastery.safety_bar",
+        where="app.learning.mastery_policy.SAFETY_BAR",
+        value=1.0,
+        governs="the mastery bar in a safety-relevant subject",
+        settled_by="the bound at which unaided failures on delayed checks become rare",
+    ),
+    Knob(
+        id="mastery.safety_min_checks",
+        where="app.learning.mastery_policy.SAFETY_MIN_CHECKS",
+        value=3.0,
+        governs="unaided answers, on as many questions, a safety-relevant claim needs",
+        settled_by="how often a claim made on this many checks fails the next one",
+    ),
+    Knob(
+        id="mastery.safety_min_days",
+        where="app.learning.mastery_policy.SAFETY_MIN_DAYS",
+        value=7.0,
+        governs="the days those answers must span",
+        settled_by="how often a claim made over this span fails the next delayed check",
+    ),
+    Knob(
+        id="test_out.steps",
+        where="app.learning.testing_out.STEPS",
+        value=3.0,
+        governs="how many questions a test-out asks before it is passed",
+        settled_by="how well a passed run predicts unaided success at the next check",
+    ),
+    Knob(
+        id="test_out.stretch",
+        where="app.services.testing_out.STRETCH",
+        value=1.0,
+        governs="how far above the estimated level a test-out question aims, in logits",
+        settled_by="which stretch moves the estimate most per question asked",
+    ),
+    Knob(
         id="mastery.conservative_k",
         where="app.learning.tracer.CONSERVATIVE_K",
         value=2.0,
@@ -224,10 +266,11 @@ def live() -> dict[str, float]:
     want to know what numbers are in force.
     """
     from app.core.config import get_settings
-    from app.learning import activity, tracer
+    from app.learning import activity, mastery_policy, testing_out, tracer
     from app.learning import lesson_plan as learning_plan
     from app.rag.adapters import pdf
     from app.services import placement
+    from app.services import testing_out as testing_out_svc
 
     s = get_settings()
     return {
@@ -238,6 +281,12 @@ def live() -> dict[str, float]:
         "practice.target_success_rate": float(s.practice_target_success_rate),
         "retention.min_days": float(s.retention_min_days),
         "mastery.conservative_bar": float(s.mastery_conservative_bar),
+        "mastery.curiosity_bar": mastery_policy.CURIOSITY_BAR,
+        "mastery.safety_bar": mastery_policy.SAFETY_BAR,
+        "mastery.safety_min_checks": float(mastery_policy.SAFETY_MIN_CHECKS),
+        "mastery.safety_min_days": mastery_policy.SAFETY_MIN_DAYS,
+        "test_out.steps": float(testing_out.STEPS),
+        "test_out.stretch": testing_out_svc.STRETCH,
         "mastery.conservative_k": float(tracer.CONSERVATIVE_K),
         "profile.help_seeking_low": float(learning_plan.HELP_SEEKING_LOW),
         "profile.help_seeking_high": float(learning_plan.HELP_SEEKING_HIGH),

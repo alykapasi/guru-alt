@@ -148,3 +148,17 @@ async def test_non_list_topics_returns_none():
     result, _usage = await generate_curriculum(_client_with_reply(bad_reply), goal, None)
 
     assert result is None
+
+
+async def test_the_goals_stakes_are_read_and_an_unknown_level_is_none():
+    """W5: the level comes back with the curriculum, at no extra call. A model that answers
+    outside the three levels, or not at all, leaves the default to apply."""
+    for given, read in (("safety", "safety"), ("Curiosity", "curiosity"), ("huge", None)):
+        reply = json.dumps({**json.loads(VALID_CURRICULUM_REPLY), "stakes": given})
+        result, _usage = await generate_curriculum(_client_with_reply(reply), "goal", None)
+        assert result is not None and result.stakes == read
+
+    result, _usage = await generate_curriculum(
+        _client_with_reply(VALID_CURRICULUM_REPLY), "goal", None
+    )
+    assert result is not None and result.stakes is None

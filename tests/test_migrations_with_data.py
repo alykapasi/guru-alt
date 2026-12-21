@@ -643,3 +643,65 @@ async def test_existing_sources_have_nothing_to_resume() -> None:
             assert (nullable, staged) == ("YES", 0)
         finally:
             await conn.close()
+
+
+async def test_a_seed_nobody_has_answered_on_leaves_the_measured_estimate() -> None:
+    """0083 (W5): placement and linked head starts sat on the estimate mastery reads. A row
+    holding only a seed moves exactly; one with answers cannot be separated and is left."""
+    async with database_at("0081_message_blocks") as connect:
+        conn = await connect()
+        try:
+            learner, subject, topic = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+            seeded, answered, untouched = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+            await conn.execute("INSERT INTO learners (id, handle) VALUES ($1, 'placed')", learner)
+            await conn.execute(
+                "INSERT INTO subjects (id, slug, name) VALUES ($1, 's', 'S')", subject
+            )
+            await conn.execute(
+                "INSERT INTO topics (id, subject_id, slug, name) VALUES ($1, $2, 't', 'T')",
+                topic,
+                subject,
+            )
+            for kc, ability, uncertainty, seen in (
+                (seeded, 1.75, 0.6, "NULL"),
+                (answered, 1.9, 0.5, "now()"),
+                (untouched, 0.0, 1.0, "NULL"),
+            ):
+                await conn.execute(
+                    "INSERT INTO kcs (id, topic_id, slug, name) VALUES ($1, $2, $3, 'K')",
+                    kc,
+                    topic,
+                    str(kc),
+                )
+                await conn.execute(
+                    "INSERT INTO learner_kc_state (id, learner_id, kc_id, ability, uncertainty,"
+                    f" last_seen_at) VALUES ($1, $2, $3, $4, $5, {seen})",
+                    uuid.uuid4(),
+                    learner,
+                    kc,
+                    ability,
+                    uncertainty,
+                )
+        finally:
+            await conn.close()
+
+        async def rows() -> dict:
+            conn = await connect()
+            try:
+                found = await conn.fetch(
+                    "SELECT kc_id, ability, uncertainty, combined_ability, combined_uncertainty"
+                    " FROM learner_kc_state"
+                )
+                return {r["kc_id"]: tuple(r)[1:] for r in found}
+            finally:
+                await conn.close()
+
+        before = await rows()
+        await upgrade(SCRATCH, "0083_w5_mastery_claims")
+        assert await rows() == {
+            seeded: (0.0, 1.0, 1.75, 0.6),
+            answered: (1.9, 0.5, None, None),
+            untouched: (0.0, 1.0, None, None),
+        }
+        await downgrade(SCRATCH, "0081_message_blocks")
+        assert await rows() == before

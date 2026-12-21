@@ -19,6 +19,7 @@ from app.api.deps import (
     RetagEnqueuerDep,
     SessionDep,
 )
+from app.learning.mastery_policy import Stakes
 from app.models.knowledge import Subject
 from app.models.publication import CurriculumProposal
 from app.schemas.knowledge import (
@@ -28,6 +29,8 @@ from app.schemas.knowledge import (
     PrerequisiteCreate,
     PrerequisiteRead,
     SourceSettingsUpdate,
+    StakesRead,
+    StakesUpdate,
     SubjectCreate,
     SubjectRead,
     TopicCreate,
@@ -36,6 +39,7 @@ from app.schemas.knowledge import (
 from app.services import concept_links as concept_links_svc
 from app.services import ingestion as ingestion_svc
 from app.services import knowledge as svc
+from app.services import stakes as stakes_svc
 
 router = APIRouter(tags=["knowledge"])
 
@@ -161,6 +165,7 @@ async def commit_subject(
             # the generation read this learner's uploads, and moving sources in is grounding
             # on its own.
             private_source_derived=record.grounded_in_sources or bool(request.source_ids),
+            stakes=record.stakes,
         )
     # Moving a source between subjects invalidated its chunk KC tags, which the call above
     # already deleted. Rebuilding them is a model call per chunk, so it happens in the
@@ -177,6 +182,42 @@ async def commit_subject(
     # the caller. A lost enqueue only delays suggestions until the learner's next commit (S24).
     await concept_links_svc.dispatch_judge(judge, learner.id)
     return result.subject
+
+
+def _stakes_read(found: stakes_svc.SubjectStakes) -> StakesRead:
+    return StakesRead(
+        level=found.level,
+        source=found.source,
+        locked=found.locked,
+        options=[Stakes.SAFETY] if found.locked else list(Stakes),
+        line=found.line,
+    )
+
+
+@router.get("/subjects/{subject_id}/stakes", response_model=StakesRead)
+async def get_stakes(subject_id: uuid.UUID, session: SessionDep, learner: CurrentLearner):
+    """How strict Guru is about mastery here, and why (W5)."""
+    subject = await _visible_subject(session, subject_id, learner)
+    return _stakes_read(await stakes_svc.read(session, learner.id, subject))
+
+
+@router.put("/subjects/{subject_id}/stakes", response_model=StakesRead)
+async def set_stakes(
+    subject_id: uuid.UUID, data: StakesUpdate, session: SessionDep, learner: CurrentLearner
+):
+    """Choose a level for yourself, curated subjects included; ``null`` clears the choice. A
+    safety-relevant subject cannot be set lower."""
+    subject = await _visible_subject(session, subject_id, learner)
+    try:
+        return _stakes_read(await stakes_svc.choose(session, learner.id, subject, data.level))
+    except stakes_svc.StakesFloor as exc:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            {
+                "code": "stakes_floor",
+                "message": "This subject is safety-relevant, so its level cannot be lowered.",
+            },
+        ) from exc
 
 
 class KCCoverageRead(BaseModel):

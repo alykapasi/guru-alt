@@ -750,7 +750,8 @@ understanding of the other. Similar names are not enough.
 What a learner's acceptance does:
 
 - **The head start is provisional.** It is taken from their estimate on the other side, with
-  the uncertainty raised to at least `transfer_uncertainty_floor` (0.6).
+  the uncertainty raised to at least `transfer_uncertainty_floor` (0.6). It sets where practice
+  starts, not the measured estimate mastery reads.
 - **It must be confirmed.** It does not count as mastered until they pass
   `transfer_confirm_passes` (2) different questions on it unaided.
 - **It is checked, not taught.** In guided practice, a component with a head start gets a

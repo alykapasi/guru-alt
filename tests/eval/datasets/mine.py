@@ -53,6 +53,9 @@ async def mine_observation_sequences(
 
     grouped: dict[tuple[str, str], list[tuple[str | None, Step]]] = {}
     seeds: dict[tuple[str, str], Seed] = {}
+    # Keys whose first answer updated the seed itself. From schema 7 a seed moves only the
+    # combined estimate, and the measured one starts from the population prior (W5).
+    seeded_measurement: set[tuple[str, str]] = set()
     estimators: dict[tuple[str, str], tuple[str | None, dict[str, float] | None]] = {}
 
     for event in rows:
@@ -68,6 +71,8 @@ async def mine_observation_sequences(
         step = _step_of(event)
         if step is None:
             continue
+        if key not in grouped and int(event.payload.get("schema_version") or 1) < 7:
+            seeded_measurement.add(key)
         grouped.setdefault(key, []).append((_str_or_none(event.payload, "observed_at"), step))
         estimators.setdefault(key, (_str_or_none(event.payload, "estimator"), _config_of(event)))
 
@@ -82,7 +87,7 @@ async def mine_observation_sequences(
                 learner_id=key[0],
                 kc_id=key[1],
                 steps=steps,
-                seed=seeds.get(key),
+                seed=seeds.get(key) if key in seeded_measurement else None,
                 estimator=estimator,
                 estimator_config=config,
             )

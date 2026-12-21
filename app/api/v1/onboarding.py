@@ -11,6 +11,7 @@ from pydantic import BaseModel
 
 from app.api.deps import CurrentLearner, LLMClientDep, SessionDep
 from app.core.config import get_settings
+from app.learning.mastery_policy import Stakes
 from app.models.publication import CurriculumProposal
 from app.services import onboarding, onboarding_sessions, turn_control
 from app.services.turn_common import error_frame
@@ -50,6 +51,9 @@ class CurriculumResponse(BaseModel):
     # reads grounding from the row it names, so whether the curriculum was built from the
     # learner's own uploads is never something the request body gets to assert.
     proposal_id: uuid.UUID
+    # What Guru took the goal to be for (W5), to confirm with the learner. Shown only: the
+    # commit reads it from the proposal row, and `PUT /subjects/{id}/stakes` changes it.
+    stakes: Stakes | None = None
 
 
 @router.post("/onboarding/goal-sessions", response_model=GoalSessionResponse)
@@ -179,7 +183,9 @@ async def generate_curriculum_endpoint(
 
     # Written before the response goes out, so the only proposal id a client can present at
     # commit is one this server issued and whose grounding it recorded itself.
-    record = CurriculumProposal(learner_id=learner.id, grounded_in_sources=grounded)
+    record = CurriculumProposal(
+        learner_id=learner.id, grounded_in_sources=grounded, stakes=proposal.stakes
+    )
     session.add(record)
     await session.commit()
 
@@ -188,4 +194,5 @@ async def generate_curriculum_endpoint(
         subject_description=proposal.subject_description,
         topics=topics,
         proposal_id=record.id,
+        stakes=proposal.stakes,
     )

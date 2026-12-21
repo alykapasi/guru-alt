@@ -20,7 +20,6 @@ from app.llm import LLMClient
 from app.llm.attribution import metered
 from app.models.assessment import Item
 from app.models.knowledge import KC, Subject
-from app.models.learning import LearnerKCState
 from app.services import assessment as assessment_svc
 from app.services import knowledge as knowledge_svc
 
@@ -42,7 +41,7 @@ exists. High uncertainty (vs. a real observation's) reflects that this is a soft
 
 @dataclass
 class PlacementResult:
-    seeded: list[LearnerKCState] = field(default_factory=list)
+    seeded: dict[uuid.UUID, Estimate] = field(default_factory=dict)
     light_test_items: list[Item] = field(default_factory=list)
 
 
@@ -97,11 +96,10 @@ async def run_placement(
         if item is not None:
             light_test_items.append(item)
 
-    seeded: list[LearnerKCState] = []
+    seeded: dict[uuid.UUID, Estimate] = {}
     for kc_id, estimate in inferred.items():
-        state = await mastery.seed_prior(session, learner_id, kc_id, estimate)
-        if state is not None:
-            seeded.append(state)
+        if await mastery.seed_prior(session, learner_id, kc_id, estimate) is not None:
+            seeded[kc_id] = estimate
 
     await session.commit()
     return PlacementResult(seeded=seeded, light_test_items=light_test_items)

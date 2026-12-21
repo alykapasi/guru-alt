@@ -127,6 +127,7 @@ async def test_subject_mastery_flags_mastered_at_every_level(db_session: AsyncSe
             ability=1.5,
             uncertainty=0.2,
             last_seen_at=datetime.now(UTC),
+            achieved_at=datetime.now(UTC),
         )
     )
     await db_session.flush()

@@ -10,7 +10,6 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import get_settings
 from app.learning import evidence, mastery, propagation
 from app.learning.diagnosis import FailureKind
 from app.learning.mastery import INFERENCE_EVENT, Observation
@@ -84,7 +83,7 @@ async def _state(session: AsyncSession, learner: Learner, kc: KC) -> LearnerKCSt
 
 async def _status(session: AsyncSession, learner: Learner, kc: KC) -> KCStatus:
     standing = (await mastery.kc_standings(session, learner.id, [kc.id], now=T0))[kc.id]
-    return standing.status(bar=get_settings().mastery_conservative_bar)
+    return standing.status(None)
 
 
 async def test_a_pass_moves_the_prerequisite_combined_estimate_only(
@@ -269,11 +268,10 @@ async def test_no_amount_of_inference_masters_a_prerequisite(
     later = T0 + timedelta(days=60)
     ids = [kcs[k].id for k in ("a", "b", "c")]
     assert await plan_svc.mastered_kc_ids(db_session, learner.id, ids) == set()
-    bar = get_settings().mastery_conservative_bar
     standings = await mastery.kc_standings(db_session, learner.id, ids, now=later)
-    assert standings[kcs["a"].id].status(bar=bar) is KCStatus.INFERRED
-    assert standings[kcs["c"].id].status(bar=bar) is KCStatus.INFERRED
-    assert standings[kcs["b"].id].status(bar=bar) is KCStatus.IN_PROGRESS
+    assert standings[kcs["a"].id].status(None) is KCStatus.INFERRED
+    assert standings[kcs["c"].id].status(None) is KCStatus.INFERRED
+    assert standings[kcs["b"].id].status(None) is KCStatus.IN_PROGRESS
     assert all(s.achieved_at is None for s in standings.values())
     await db_session.refresh(measured_b)
     assert (measured_b.ability, measured_b.uncertainty) == b_estimate

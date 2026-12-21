@@ -43,6 +43,9 @@ async def run_placement(
         light_test_size=get_settings().placement_light_test_size,
     )
     return PlacementResultRead(
-        seeded=[KCEstimateRead.model_validate(s) for s in result.seeded],
+        seeded=[
+            KCEstimateRead(kc_id=kc_id, ability=e.ability, uncertainty=e.uncertainty)
+            for kc_id, e in result.seeded.items()
+        ],
         light_test_items=[assessment_svc.item_to_read(i) for i in result.light_test_items],
     )

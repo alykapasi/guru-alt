@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_llm_client
 from app.learning.grading import auto_grade
+from app.learning.tracer import Estimate
 from app.llm.providers import FakeProvider
 from app.llm.registry import LLMClient, ModelSpec
 from app.llm.types import ChatMessage, ChatResponse, ModelRole, ToolDef, Usage, text_of
@@ -102,9 +103,7 @@ async def test_run_placement_seeds_inferred_kc_and_light_tests_root(
     )
 
     assert len(result.seeded) == 1
-    assert result.seeded[0].kc_id == dependent.id
-    assert result.seeded[0].ability == 1.75
-    assert result.seeded[0].uncertainty == 0.6
+    assert result.seeded == {dependent.id: Estimate(ability=1.75, uncertainty=0.6)}
 
     assert len(result.light_test_items) == 1
     item = result.light_test_items[0]
@@ -143,7 +142,7 @@ async def test_run_placement_never_overwrites_existing_state(db_session: AsyncSe
         background="bg",
         light_test_size=3,
     )
-    assert first.seeded[0].ability == 1.75
+    assert [e.ability for e in first.seeded.values()] == [1.75]
 
     # Re-run with a different inferred level for the same KC.
     llm2 = _sequenced_client([_inference_reply(kc_index=2, level="some"), MCQ_REPLY])
@@ -155,7 +154,7 @@ async def test_run_placement_never_overwrites_existing_state(db_session: AsyncSe
         background="bg2",
         light_test_size=3,
     )
-    assert second.seeded == []  # no-op: dependent already has state
+    assert second.seeded == {}  # no-op: dependent already has state
 
     state = await db_session.scalar(
         select(LearnerKCState).where(
@@ -163,7 +162,7 @@ async def test_run_placement_never_overwrites_existing_state(db_session: AsyncSe
         )
     )
     assert state is not None
-    assert state.ability == 1.75  # untouched by the second run
+    assert state.combined_ability == 1.75  # untouched by the second run
 
 
 async def test_run_placement_light_test_answer_does_not_get_clobbered_by_rerun(
@@ -230,7 +229,7 @@ async def test_run_placement_empty_subject_is_a_noop(db_session: AsyncSession) -
         background="bg",
         light_test_size=3,
     )
-    assert result.seeded == []
+    assert result.seeded == {}
     assert result.light_test_items == []
 
 

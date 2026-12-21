@@ -1,8 +1,11 @@
 """Request/response schemas for the knowledge graph."""
 
 import uuid
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+
+from app.learning.mastery_policy import Stakes
 
 Slug = Field(min_length=1, max_length=128, pattern=r"^[a-z0-9][a-z0-9-]*$")
 
@@ -33,6 +36,22 @@ class SubjectRead(BaseModel):
     # The owner's source switches (S26); curated subjects always carry the defaults.
     include_untagged_sources: bool = False
     sources_only: bool = False
+
+
+class StakesRead(BaseModel):
+    """How strict Guru is about mastery in this subject, for this learner (W5)."""
+
+    level: Stakes
+    source: Literal["chosen", "inferred", "default"]
+    locked: bool
+    options: list[Stakes]
+    line: str
+    """One line to confirm the level with the learner."""
+
+
+class StakesUpdate(BaseModel):
+    level: Stakes | None
+    """``null`` goes back to the subject's own level."""
 
 
 class SourceSettingsUpdate(BaseModel):

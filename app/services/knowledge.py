@@ -249,6 +249,7 @@ async def create_subject_with_graph(
     source_ids: list[uuid.UUID] | None,
     learner_id: uuid.UUID,
     private_source_derived: bool = False,
+    stakes: str | None = None,
 ) -> CurriculumResult:
     """Create a Subject with Topics and KCs in one atomic transaction.
 
@@ -267,6 +268,7 @@ async def create_subject_with_graph(
         source_ids: Optional list of source IDs to reassign to this subject.
                     Only reassigns if owned by learner_id.
         learner_id: ID of the learner for source ownership check.
+        stakes: The mastery stakes level read from the goal (W5), from the proposal row.
 
     Returns:
         The created Subject (with id set, relationships populated).
@@ -284,6 +286,7 @@ async def create_subject_with_graph(
         # Decided by the caller from what the *server* observed — the proposal row, or the
         # presence of sources to move in. Never from anything the request body claims (S25b D4).
         private_source_derived=private_source_derived,
+        stakes=stakes,
     )
     session.add(subject)
     await session.flush()

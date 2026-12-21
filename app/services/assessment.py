@@ -24,7 +24,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.learning import mastery, rubric_grading
+from app.learning import mastery, rubric_grading, testing_out
 from app.learning.diagnosis import Diagnosis
 from app.learning.grading import (
     GradeResult,
@@ -411,6 +411,21 @@ async def answer_item(
     grading = await grading_history.record(
         session, learner_id, item, await _components_of(session, item), result
     )
+    prior_attempts = await mastery.recent_attempts_at_item(session, learner_id, item.id)
+    # Part of a test-out (W5)? Recorded in this transaction, so the run cannot get ahead of the
+    # evidence.
+    step = await testing_out.latest_for_item(session, learner_id, item.id)
+    if step is not None and (step.outcome is not None or session.info.get("admin_actor_id")):
+        step = None  # this question's part in it is over
+    if step is not None:
+        testing_out.record_answer(
+            session,
+            learner_id,
+            step,
+            score=(result.component_scores or {}).get(step.kc_id, result.score),
+            unaided=not submission.hints_used and prior_attempts == 0 and not taught_first,
+            attempt_id=submission.attempt_id,
+        )
     observation = Observation(
         learner_id=learner_id,
         kc_weights=kc_weights,
@@ -428,7 +443,7 @@ async def answer_item(
         hints_used=submission.hints_used,
         # Counted server-side rather than trusted from the client: it is the learner's own
         # history that decides whether this is a fresh demonstration or a re-run.
-        prior_attempts=await mastery.recent_attempts_at_item(session, learner_id, item.id),
+        prior_attempts=prior_attempts,
         attempt_id=submission.attempt_id,
         correct=result.correct,
         detail=result.detail,
@@ -437,6 +452,7 @@ async def answer_item(
         evidence_kind=result.evidence_kind,
         taught_first=taught_first,
         grading=grading,
+        test_out=step is not None,
     )
     try:
         # Inside the guard, not before it: the tracer *flushes* the observation, so under a

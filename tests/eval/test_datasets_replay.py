@@ -17,7 +17,7 @@ from app.learning.mastery import Observation
 from app.learning.tracer import Estimate, GlickoEstimator
 from app.models.knowledge import KC, Subject, Topic
 from app.models.learner import Learner
-from app.models.learning import LearnerKCState
+from app.models.learning import LearnerKCState, LearningEvent
 from tests.eval.datasets.calibration import score_tracer_calibration
 from tests.eval.datasets.mine import mine_observation_sequences
 from tests.eval.datasets.replay import replay_sequence, verify_replay
@@ -84,9 +84,40 @@ async def test_replay_reproduces_the_stored_state(db_session: AsyncSession) -> N
     assert report.max_ability_error is not None and report.max_ability_error < 1e-9
 
 
-async def test_replay_starts_from_the_placement_prior(db_session: AsyncSession) -> None:
+async def test_a_seed_is_no_part_of_the_measured_replay(db_session: AsyncSession) -> None:
+    """From event schema 7 a seed moves the combined estimate only (W5)."""
     learner, kcs = await _learner_and_kcs(db_session)
     await _history(db_session, learner, kcs, seed=Estimate(ability=1.4, uncertainty=0.6))
+
+    dataset = await mine_observation_sequences(db_session, min_length=3)
+    assert all(s.seed is None for s in dataset.sequences)
+    assert verify_replay(dataset).clean
+
+
+async def test_replay_of_older_events_starts_from_the_placement_prior(
+    db_session: AsyncSession,
+) -> None:
+    learner, kcs = await _learner_and_kcs(db_session)
+    # As it was written before schema 7: the seed on the measured estimate itself.
+    db_session.add_all(
+        [
+            LearnerKCState(learner_id=learner.id, kc_id=kcs[0].id, ability=1.4, uncertainty=0.6),
+            LearningEvent(
+                learner_id=learner.id,
+                kc_id=kcs[0].id,
+                event_type="placement_seed",
+                payload={"ability": 1.4, "uncertainty": 0.6, "schema_version": 6},
+            ),
+        ]
+    )
+    await db_session.flush()
+    await _history(db_session, learner, kcs)
+    events = await db_session.scalars(
+        select(LearningEvent).where(LearningEvent.event_type == "observation")
+    )
+    for event in events:
+        event.payload = {**event.payload, "schema_version": 6}
+    await db_session.flush()
 
     dataset = await mine_observation_sequences(db_session, min_length=3)
     seeded = next(s for s in dataset.sequences if s.kc_id == str(kcs[0].id))
