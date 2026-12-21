@@ -11,12 +11,13 @@ from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.learning.diagnosis import FailureKind
 from app.learning.grading import GradeResult
 from app.learning.lesson_blocks import LessonBlock
-from app.learning.mastery import Estimate
+from app.learning.mastery import Estimate, Stand
 from app.learning.photo_grading import criteria_in
 from app.llm.meter import CallRefused
 from app.llm.types import ChatMessage, ChatRole, Usage
@@ -27,6 +28,9 @@ from app.models.learning import LearnerKCState
 from app.rag.retrieval import RetrievalHit
 from app.schemas.assessment import ItemRead
 from app.schemas.chat import CheckComponentRead, CheckResultRead
+from app.services.reply_format import over_limit
+
+log = structlog.get_logger(__name__)
 
 _CITATION_MARKER = re.compile(r"\[(\d+)\]")
 
@@ -44,6 +48,9 @@ async def add_message(
     turn_id: uuid.UUID | None = None,
     blocks: Sequence[LessonBlock] | None = None,
 ) -> Message:
+    if role == ChatRole.ASSISTANT.value and not blocks and over_limit(content):
+        # Shown to the learner in parts; counted so the prompt can be judged by what it gets.
+        log.info("reply.over_limit", words=len(content.split()), model=model)
     actor = session.info.get("admin_actor_id")
     action = session.info.get("admin_action_id")
     message = Message(
@@ -167,6 +174,8 @@ def build_check_result(
     priors: Mapping[uuid.UUID, Estimate],
     states: Sequence[LearnerKCState],
     kcs: Sequence[KC],
+    before: Mapping[uuid.UUID, Stand],
+    after: Mapping[uuid.UUID, Stand],
     prior_kinds: Mapping[uuid.UUID, Mapping[FailureKind, int]] | None = None,
 ) -> CheckResultRead:
     """The grade, in the form the learner can read (S15).
@@ -208,6 +217,10 @@ def build_check_result(
                     if actionable and diagnosis
                     else None
                 ),
+                status=after[kc.id].status if kc.id in after else None,
+                status_reason=after[kc.id].reason if kc.id in after else None,
+                prior_status=before[kc.id].status if kc.id in before else None,
+                first_evidence=kc.id in before and not before[kc.id].measured,
             )
         )
     return CheckResultRead(

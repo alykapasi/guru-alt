@@ -34,12 +34,13 @@ from app.models.learning import LearnerKCState
 from app.rag.retrieval import retrieve
 from app.rag.scope import resolve_scope
 from app.schemas.assessment import AnswerSubmit, ItemCreate, ItemKCRef
-from app.schemas.chat import CheckResultRead
+from app.schemas.chat import CheckResultRead, Door
 from app.services import assessment as assessment_svc
 from app.services import check_criteria as check_criteria_svc
 from app.services import decisions as decisions_svc
 from app.services import knowledge as knowledge_svc
 from app.services import learner_context
+from app.services import probes as probes_svc
 from app.services import session_runner as session_runner_svc
 from app.services.assessment import item_to_read
 from app.services.grounding import format_grounding
@@ -77,6 +78,9 @@ class CheckOutcome:
     item: Item
     result: GradeResult
     priors: Mapping[uuid.UUID, mastery.Estimate]
+    # Where each component stood before this answer and stands after it (W9).
+    before: Mapping[uuid.UUID, mastery.Stand]
+    after: Mapping[uuid.UUID, mastery.Stand]
     states: Sequence[LearnerKCState]
     # How often each failure kind has already come up per component, read before this attempt
     # was recorded (S09). A slip and a settled wrong idea are the same shape on one attempt,
@@ -113,6 +117,8 @@ def _check_result(outcome: CheckOutcome, kcs: Sequence[KC]) -> CheckResultRead:
         priors=outcome.priors,
         states=outcome.states,
         kcs=kcs,
+        before=outcome.before,
+        after=outcome.after,
         prior_kinds=outcome.prior_kinds,
     )
 
@@ -375,6 +381,7 @@ async def _resolve_check(
     # to compare it against is not something a learner can act on.
     kc_ids = [link.kc_id for link in item.kc_links]
     priors = await mastery.estimate_kcs(session, learner_id, kc_ids)
+    before = await mastery.where_it_stands(session, learner_id, kc_ids)
     # Read here too, and for the same reason: once this attempt is recorded the count would
     # include it, and "this is the third time" has to mean three counting this one.
     prior_kinds = await mastery.prior_failure_kinds(session, learner_id, kc_ids)
@@ -403,7 +410,13 @@ async def _resolve_check(
         log.error("chat.check_grading_failed", item_id=str(item.id), error=str(exc), exc_info=True)
         return item, None
     return None, CheckOutcome(
-        item=item, result=result, priors=priors, states=states, prior_kinds=prior_kinds
+        item=item,
+        result=result,
+        priors=priors,
+        before=before,
+        after=await mastery.where_it_stands(session, learner_id, kc_ids),
+        states=states,
+        prior_kinds=prior_kinds,
     )
 
 
@@ -490,6 +503,46 @@ async def _declared_check_note(
     )
 
 
+DOOR_NOTES: dict[Door, str] = {
+    "problem": (
+        "The learner has brought a problem of their own. Help them do it rather than doing it "
+        "for them: find out how far they got, then give the next step only, and ask them to try "
+        "it. Give the whole solution only if they ask for it outright."
+    ),
+    "explain": (
+        "The learner has asked for something explained. Explain it. Do not quiz them on it; offer "
+        "at most one next step, which they can ignore."
+    ),
+    "quiz": "The learner has asked to be quizzed. Ask one question now, and no explanation first.",
+    "teach_back": (
+        "The learner wants to teach an idea back to you. Invite them to explain it in their own "
+        "words, and do not explain any of it yourself first."
+    ),
+}
+
+
+async def _teach_back_check(
+    session: AsyncSession, *, learner_id: uuid.UUID, kc_id: uuid.UUID
+) -> Item | None:
+    """The learner's explanation of the idea they are on, as a question they can be graded on
+    (W9): an ordinary written answer, with criteria written on its first attempt."""
+    kc = await session.get(KC, kc_id)
+    if kc is None or session_runner_svc.is_performed(kc):
+        return None
+    return await assessment_svc.create_item(
+        session,
+        ItemCreate(
+            item_type=ItemType.SHORT,
+            stem=(
+                f"Teach this back in your own words, as if to someone new to it: {kc.name}. Say "
+                "what it means and why it works, with an example."
+            ),
+            kcs=[ItemKCRef(kc_id=kc.id)],
+        ),
+        author_learner_id=learner_id,
+    )
+
+
 PAUSED_PRACTICE_NOTE = (
     "The learner has paused a practice question to ask about something else. Answer what "
     "they asked. Do not pose a new question, and do not give away the answer to the paused "
@@ -513,6 +566,7 @@ async def run_tutor_turn(
     practice_paused: bool = False,
     pose_check: bool = True,
     attempt_id: uuid.UUID | None = None,
+    door: Door | None = None,
 ) -> AsyncIterator[TurnEvent]:
     """Persist the user turn, stream the tutor's reply through the graph, then persist it.
 
@@ -554,6 +608,11 @@ async def run_tutor_turn(
     who has just declined a practice question, where the next plan check is that same question
     and a declared one would be a fresh question they did not ask for.
 
+    ``door`` (W9) is how the learner chose to begin. "quiz" and "teach_back" leave a graded
+    question with them, "problem" and "explain" never do. Without one, a learner Guru is fairly
+    sure likes to lead is not handed the plan's question unasked: how hard Guru steers starts
+    from that belief.
+
     ``attempt_id`` (S34) is this turn's idempotency key for the answer it grades, if any — see
     ``turn_svc.attempt_id_for_turn``. A retried turn derives the same id, so a check this turn
     resolves is graded once even if the first try recorded the grade but failed afterwards.
@@ -581,15 +640,26 @@ async def run_tutor_turn(
             user_content=user_content,
             attempt_id=attempt_id,
         )
+    if door in ("problem", "explain"):
+        pose_check = False
     notes: list[str] = []
     check_result: CheckResultRead | None = None
     if outcome is not None:
         kcs = await knowledge_svc.get_kcs(session, [link.kc_id for link in outcome.item.kc_links])
         notes.append(_feedback_note(outcome, {kc.id: kc.name for kc in kcs}))
         check_result = _check_result(outcome, kcs)
+        check_result.probe = await probes_svc.offer_for_grade(
+            session, learner_id, kc_ids=[kc.id for kc in kcs], result=outcome.result
+        )
     elif practice_paused:
         notes.append(PAUSED_PRACTICE_NOTE)
-    elif pose_check and open_check is None and context.plan is not None and subject_id is not None:
+    elif (
+        (door == "quiz" or (door is None and context.lead != "learner"))
+        and pose_check
+        and open_check is None
+        and context.plan is not None
+        and subject_id is not None
+    ):
         # Subject-scoped only, and the asymmetry with plan *grounding* is deliberate. A
         # subject-less conversation still gets grounding from whichever plan the learner was
         # last on, because a soft hint aimed at the wrong subject costs a slightly odd
@@ -600,6 +670,18 @@ async def run_tutor_turn(
             session, llm, learner_id=learner_id, plan_context=context.plan
         )
         conversation.active_item_scaffolds = 0
+    elif (
+        door == "teach_back"
+        and open_check is None
+        and context.plan is not None
+        and subject_id is not None
+    ):
+        open_check = await _teach_back_check(
+            session, learner_id=learner_id, kc_id=context.plan.kc_id
+        )
+        conversation.active_item_scaffolds = 0
+    if door is not None:
+        notes.append(DOOR_NOTES[door])
     if open_check is not None:
         notes.append(_check_note(open_check))
     elif subject_id is not None and not practice_paused and pose_check:

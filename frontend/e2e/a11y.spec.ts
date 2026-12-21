@@ -15,7 +15,7 @@ async function newGeneralChat(page: Page): Promise<void> {
   await page.goto("/app/chat");
   if (phone()) await page.getByRole("button", { name: "Conversations" }).click();
   await page.getByRole("button", { name: "New chat" }).click();
-  await page.getByRole("button", { name: /General — no library grounding/ }).click();
+  await page.getByRole("button", { name: /Anything, without using my files/ }).click();
   await page.getByRole("button", { name: "Start chat" }).click();
   await expect(page).toHaveURL(/\/app\/chat\/[0-9a-f-]{36}/);
 }
@@ -40,7 +40,7 @@ test("chat can be used from the keyboard alone", async ({ page }) => {
   // Wait for the transcript too: pinning it to the newest message once moved where Tab starts,
   // and the first Tab skipped the link.
   await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
-  await expect(page.getByRole("log", { name: "Conversation" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Where shall we start?" })).toBeVisible();
   await page.keyboard.press("Tab");
   await expect(page.getByRole("link", { name: "Skip to content" })).toBeFocused();
   await page.keyboard.press("Enter");

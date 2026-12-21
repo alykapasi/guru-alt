@@ -44,6 +44,7 @@ from app.memory import retrieval as memory_retrieval
 from app.memory.retrieval import MemoryHit
 from app.models.chat import Conversation
 from app.services import preferences as preferences_svc
+from app.services import steering as steering_svc
 from app.services.lesson_plan import PlanGroundingContext, get_active_step_context
 
 
@@ -57,6 +58,8 @@ class LearnerContext:
     # The learner's explicit settings for this conversation's subject (S02): resolved values,
     # "auto" where they left the parameter to adaptation.
     preferences: Mapping[str, str] = field(default_factory=dict)
+    # Who the learner likes to take the lead, once Guru is fairly sure of it (W4, W9).
+    lead: steering_svc.Lead | None = None
 
 
 async def gather(
@@ -88,7 +91,11 @@ async def gather(
     )
     settings = await preferences_svc.values_for(session, learner_id, conversation.subject_id)
     return LearnerContext(
-        goal=conversation.goal, plan=plan, memories=memories, preferences=settings
+        goal=conversation.goal,
+        plan=plan,
+        memories=memories,
+        preferences=settings,
+        lead=await steering_svc.who_leads(session, learner_id),
     )
 
 
@@ -119,6 +126,9 @@ def compose(
     settings = settings_note(context.preferences)
     if settings is not None:
         parts.append(settings)
+    # Withheld with a question on the table, like the other hints: there the next step is fixed.
+    if context.lead is not None and not task_fixed:
+        parts.append(steering_svc.LEAD_INSTRUCTIONS[context.lead])
     parts.extend(p for p in extra if p)
     if grounding is not None:
         parts.append(grounding)

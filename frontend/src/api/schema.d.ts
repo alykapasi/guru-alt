@@ -2960,6 +2960,8 @@ export interface components {
             client_turn_id?: string | null;
             /** Content */
             content: string;
+            /** Door */
+            door?: ("problem" | "explain" | "quiz" | "teach_back") | null;
             /**
              * Mode
              * @default chat
@@ -2994,6 +2996,11 @@ export interface components {
             /** Failure Kind */
             failure_kind?: string | null;
             /**
+             * First Evidence
+             * @default false
+             */
+            first_evidence: boolean;
+            /**
              * Kc Id
              * Format: uuid
              */
@@ -3002,10 +3009,14 @@ export interface components {
             kc_name: string;
             /** Prior Ability */
             prior_ability: number;
+            prior_status?: components["schemas"]["KCStatus"] | null;
             /** Recurrence */
             recurrence?: number | null;
             /** Score */
             score?: number | null;
+            status?: components["schemas"]["KCStatus"] | null;
+            /** Status Reason */
+            status_reason?: string | null;
             /** Uncertainty */
             uncertainty: number;
         };
@@ -3032,6 +3043,7 @@ export interface components {
              * Format: uuid
              */
             item_id: string;
+            probe?: components["schemas"]["ProbeOfferRead"] | null;
             /**
              * Recorded
              * @default true

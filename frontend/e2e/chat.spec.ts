@@ -24,7 +24,7 @@ const TERMINAL_EVENTS = ["done", "awaiting_reply", "committed", "error"];
 
 async function startGeneralChat(page: Page): Promise<void> {
   await page.getByRole("button", { name: "New chat" }).click();
-  await page.getByRole("button", { name: /General — no library grounding/ }).click();
+  await page.getByRole("button", { name: /Anything, without using my files/ }).click();
   await page.getByRole("button", { name: "Start chat" }).click();
   await expect(page).toHaveURL(/\/app\/chat\/[0-9a-f-]{36}/);
 }

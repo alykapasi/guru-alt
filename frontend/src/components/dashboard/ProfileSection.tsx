@@ -1,7 +1,40 @@
 import { RotateCcw, Sparkles } from "lucide-react";
 import { usePreferences, useProfile, useRefreshProfile, useResetDimension } from "../../api/hooks";
 import { OVERRIDDEN_DIMENSIONS } from "../preferences/preferenceCopy";
-import { formatDimensionValue, humanizeKey } from "../../lib/profile";
+import type { components } from "../../api/schema";
+import {
+  beliefName,
+  bestBelief,
+  formatDimensionValue,
+  humanizeKey,
+  steeringWords,
+} from "../../lib/profile";
+
+type Dimension = components["schemas"]["DimensionRead"];
+
+/** What a trait rests on, one tap away (W9): what was counted, and each belief behind it with how
+ * sure Guru is of that one. */
+function Evidence({ dimension }: { dimension: Dimension }) {
+  const beliefs = Object.entries(dimension.beliefs ?? {});
+  if (!dimension.observation && beliefs.length === 0) return null;
+  return (
+    <details className="text-caption text-base-content/70 mt-0.5">
+      <summary className="cursor-pointer">Why Guru thinks this</summary>
+      <div className="flex flex-col gap-1 pt-1">
+        {dimension.observation && <p>{dimension.observation}</p>}
+        {beliefs.length > 1 && (
+          <ul className="list-disc pl-5">
+            {beliefs.map(([name, belief]) => (
+              <li key={name}>
+                {beliefName(name)}: {belief.band}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </details>
+  );
+}
 
 /** The learner profile — "how you learn," evidence-based behavioral dimensions, not VARK (see
  * MASTERPLAN §4/CLAUDE.md's key decisions). Generic key/value rendering since each dimension's
@@ -47,13 +80,22 @@ export function ProfileSection() {
               className="hover:bg-base-200 flex items-start justify-between gap-4 rounded-field px-3 py-2"
             >
               <div className="min-w-0">
-                <p className="text-body truncate">{d.label || humanizeKey(d.key)}</p>
-                <p className="text-caption text-base-content/70 truncate">
-                  {formatDimensionValue(d.value)}
+                <p className="text-body flex flex-wrap items-baseline gap-x-3">
+                  <span>{d.label || humanizeKey(d.key)}</span>
+                  <span className="text-caption text-base-content/70">
+                    {d.band === "fairly sure"
+                      ? "Guru is fairly sure"
+                      : "Guru is still working this out"}
+                  </span>
                 </p>
-                {d.observation && (
-                  <p className="text-caption text-base-content/70 mt-0.5">{d.observation}</p>
-                )}
+                <p className="text-caption text-base-content/70 break-words">
+                  {d.key === "steering" && typeof d.value === "number"
+                    ? steeringWords(d.value)
+                    : d.key === "format_beliefs"
+                      ? `Best so far: ${bestBelief(d.beliefs ?? {})}`
+                      : formatDimensionValue(d.value)}
+                </p>
+                <Evidence dimension={d} />
                 {d.paused && (
                   <p className="text-caption text-base-content/70 mt-0.5">
                     Paused — not updated while Guru isn&apos;t remembering your conversations

@@ -38,6 +38,7 @@ from app.models.assessment import SELF_GRADABLE, EvidenceKind, ItemType
 from app.schemas.assessment import AnswerSubmit
 from app.services import assessment as assessment_svc
 from app.services import knowledge as knowledge_svc
+from app.services import probes as probes_svc
 from app.services.turn_common import build_check_result
 from app.storage.base import BlobStore
 
@@ -126,6 +127,7 @@ def build_workflow_graph(
         # Read before grading: a posterior on its own gives the learner no baseline, and the
         # report they see is a movement (S15).
         priors = await mastery.estimate_kcs(session, learner_id, kc_ids)
+        before = await mastery.where_it_stands(session, learner_id, kc_ids)
         # Counted before the attempt is recorded, so the number means "times before this one".
         prior_kinds = await mastery.prior_failure_kinds(session, learner_id, kc_ids)
         # A flashcard is graded by the learner's own rating, so it needs the rating — not the
@@ -172,6 +174,20 @@ def build_workflow_graph(
             taught_first=state.get("taught_first", True),
         )
         kcs = await knowledge_svc.get_kcs(session, kc_ids)
+        report = build_check_result(
+            item_id=item.id,
+            result=result,
+            priors=priors,
+            states=states,
+            kcs=kcs,
+            before=before,
+            after=await mastery.where_it_stands(session, learner_id, kc_ids),
+            prior_kinds=prior_kinds,
+        )
+        # After the report is built: the offer is committed on its own (W3).
+        report.probe = await probes_svc.offer_for_grade(
+            session, learner_id, kc_ids=kc_ids, result=result
+        )
         reported = doing and result.evidence_kind is EvidenceKind.SELF_REPORTED
         return {
             "reported": reported,
@@ -179,14 +195,7 @@ def build_workflow_graph(
             "correct": result.correct,
             # Dumped to plain JSON: this rides the checkpointer (S17), same
             # serializable-primitives rule as ``item_id``.
-            "check_result": build_check_result(
-                item_id=item.id,
-                result=result,
-                priors=priors,
-                states=states,
-                kcs=kcs,
-                prior_kinds=prior_kinds,
-            ).model_dump(mode="json"),
+            "check_result": report.model_dump(mode="json"),
             # The diagnosis picks the teaching move here exactly as it does in plain chat,
             # through the same module (S09). Guided practice is where most attempts happen, and
             # it was told only a number — so the surface the learner spends most of their time

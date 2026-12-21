@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { useChatConversation } from "../hooks/useChatConversation";
-import { useKC, usePracticeAction } from "../api/hooks";
+import { useKC, usePracticeAction, useStateClaim } from "../api/hooks";
 import { MessageList } from "../components/chat/MessageList";
 import { Composer } from "../components/chat/Composer";
 import { ItemPanel } from "../components/lessons/ItemPanel";
@@ -12,6 +12,7 @@ import { PERFORMANCE_RATINGS, RATINGS } from "../lib/flashcardRatings";
 import type { CheckResult, Citation, ItemEvent } from "../api/sse";
 import { TurnError } from "../components/chat/TurnError";
 import { QuestionCard } from "../components/lessons/QuestionCard";
+import { RoundEnd } from "../components/lessons/RoundEnd";
 import { FocusBar } from "../components/lessons/FocusBar";
 import { lessonProgress } from "../components/lessons/lessonProgress";
 import { LessonViewContext } from "../components/lessons/lessonView";
@@ -20,6 +21,7 @@ import { useFirstLessonSession } from "../components/lessons/firstLesson";
 import { useStartingPoint } from "../hooks/useStartingPoint";
 import { StartingPointControls } from "../components/lessons/StartingPointControls";
 import { FirstLessonFork } from "../components/lessons/FirstLessonFork";
+import { FirstTimeNote } from "../components/FirstTimeNote";
 import { SidePanel } from "../components/layout/SidePanel";
 import { useMediaQuery, WIDE_QUERY } from "../hooks/useMediaQuery";
 import { LiveAnnouncer } from "../components/LiveAnnouncer";
@@ -189,9 +191,10 @@ export function Session() {
     gated,
     answered,
   });
+  const claim = useStateClaim();
   // The fork a first lesson offers after its idea: see it worked, or have a go.
   const fork = first && gated && shown === 1 && blocks[1]?.kind === "example" && checkAt > 1;
-  // The note becomes the settings once the first answer has been marked.
+  // The note is wrapped up once the first answer has been marked.
   const marked =
     messages.some((m) => (m.check_result as CheckResult | null)?.recorded ?? !!m.check_result) ||
     ended;
@@ -275,6 +278,14 @@ export function Session() {
           {start.error && (
             <TurnError error={start.error} canRetry retryAfter={null} onRetry={start.retry} />
           )}
+          {(finding ? start.asked : awaitingReply && !answered && !held && !ended && !pending) && (
+            <div className="mx-auto w-full max-w-3xl px-4 pb-3 sm:px-6">
+              <FirstTimeNote what="your-turn" where={conversationId}>
+                Your turn. Your answers are how Guru finds out what you know, so a wrong one is
+                useful too: it shows what to teach next.
+              </FirstTimeNote>
+            </div>
+          )}
           {finding && start.asked && (
             <StartingPointControls
               number={start.asked.number}
@@ -305,10 +316,12 @@ export function Session() {
               onPitch={(level) => firstLesson.notice("explanation_level", level)}
               onTryFirst={() => {
                 firstLesson.notice("guidance", "exploration");
+                claim.mutate("i_lead");
                 setShown(checkAt + 1);
               }}
               onExample={() => {
                 firstLesson.notice("guidance", "guided");
+                claim.mutate("guru_leads");
                 setShown(2);
               }}
             />
@@ -329,22 +342,35 @@ export function Session() {
               </div>
             )
           )}
-          {!wide && !held && (
+          {!wide && !held && !ended && (
             <QuestionCard
               item={finding ? (question as ItemEvent | null) : item}
               onShow={() => setQuestionOpen(true)}
             />
           )}
-          <Composer
-            disabled={!!pending || ended || start.running || (finding && !start.asked)}
-            onSend={(content) =>
-              finding ? start.act("answer", content) : void send(content, { mode: "workflow" })
-            }
-            fixedMode="workflow"
-            placeholder={
-              practicePaused ? "Ask anything…" : performing ? "Ask about the task…" : "Your answer…"
-            }
-          />
+          {/* A finished round takes no more answers, so what comes next stands where the answer
+              box was. On a wide screen the panel beside the transcript carries it. */}
+          {ended && !wide && (
+            <div className="px-4 pb-4 sm:px-6">
+              <RoundEnd detail={sessionDetail} subjectId={conversation?.subject_id ?? null} />
+            </div>
+          )}
+          {!ended && (
+            <Composer
+              disabled={!!pending || start.running || (finding && !start.asked)}
+              onSend={(content) =>
+                finding ? start.act("answer", content) : void send(content, { mode: "workflow" })
+              }
+              fixedMode="workflow"
+              placeholder={
+                practicePaused
+                  ? "Ask anything…"
+                  : performing
+                    ? "Ask about the task…"
+                    : "Your answer…"
+              }
+            />
+          )}
         </main>
         {/* Evidence stacks above the question rather than replacing it: a learner opening a
           citation is checking a source *in order to answer*, so hiding the item they are

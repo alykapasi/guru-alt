@@ -43,11 +43,14 @@ export default function RichTextContent({
   citations,
   onCitationClick,
   className,
+  inline = false,
 }: {
   content: string;
   citations?: Citation[];
   onCitationClick?: (citation: Citation) => void;
   className?: string;
+  /** Inside a line of other text: no paragraphs of its own, and the size of what is around it. */
+  inline?: boolean;
 }) {
   const byMarker = useMemo(() => new Map((citations ?? []).map((c) => [c.marker, c])), [citations]);
 
@@ -129,19 +132,20 @@ export default function RichTextContent({
           </div>
         );
       },
+      ...(inline ? { p: ({ children }) => <>{children}</> } : {}),
     }),
-    [byMarker, onCitationClick],
+    [byMarker, onCitationClick, inline],
   );
 
-  return (
-    <div className={className ? `${PROSE} ${className}` : PROSE}>
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm, remarkMath]}
-        rehypePlugins={rehypePlugins}
-        components={components}
-      >
-        {normaliseLatexDelimiters(content)}
-      </ReactMarkdown>
-    </div>
+  const markdown = (
+    <ReactMarkdown
+      remarkPlugins={[remarkGfm, remarkMath]}
+      rehypePlugins={rehypePlugins}
+      components={components}
+    >
+      {normaliseLatexDelimiters(content)}
+    </ReactMarkdown>
   );
+  if (inline) return <span className={className}>{markdown}</span>;
+  return <div className={className ? `${PROSE} ${className}` : PROSE}>{markdown}</div>;
 }

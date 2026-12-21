@@ -8,9 +8,10 @@ from pydantic import BaseModel, ConfigDict, Field, computed_field, model_validat
 
 from app.learning.lesson_blocks import LessonBlock
 from app.learning.photo_grading import MAX_PHOTOS, Criterion
+from app.learning.rollup import KCStatus
 from app.rag import coverage as coverage_rules
 from app.rag.coverage import Coverage
-from app.schemas.assessment import ItemRead
+from app.schemas.assessment import ItemRead, ProbeOfferRead
 
 
 class ConversationCreate(BaseModel):
@@ -80,6 +81,14 @@ class CheckComponentRead(BaseModel):
     # makes: a slip and a settled wrong idea look identical on one attempt, and knowing which
     # one this is changes what they should do about it.
     recurrence: int | None = None
+    # Where the component stands after this answer and why, and where it stood before (W9).
+    # Null on a result stored before these existed.
+    status: KCStatus | None = None
+    status_reason: str | None = None
+    prior_status: KCStatus | None = None
+    # Nothing had been measured before this answer, so ``prior_ability`` is only the default
+    # and must not be shown as a level the learner moved from.
+    first_evidence: bool = False
 
 
 class CheckResultRead(BaseModel):
@@ -100,6 +109,8 @@ class CheckResultRead(BaseModel):
     recorded: bool = True
     # The learner's own word for how it went. It never counts as shown.
     self_reported: bool = False
+    # Guru's offer to check the likeliest prerequisite after a failed answer (W3, W9).
+    probe: ProbeOfferRead | None = None
 
 
 class MessageRead(BaseModel):
@@ -159,6 +170,9 @@ class TurnRead(BaseModel):
     created_at: datetime
 
 
+Door = Literal["problem", "explain", "quiz", "teach_back"]
+
+
 class ChatTurnRequest(BaseModel):
     # A maximum as well as a minimum: an unbounded message is a paid call whose size the
     # learner chooses. Rejected here, before the turn reaches a provider. The bound is a
@@ -186,6 +200,10 @@ class ChatTurnRequest(BaseModel):
     # turn again rather than a second turn asking the same thing (S51). Optional: a turn sent
     # without one is unconstrained, exactly as before this existed.
     client_turn_id: uuid.UUID | None = None
+    # How the learner chose to begin (W9): they know what they want, so the goal gate is
+    # skipped. "quiz" and "teach_back" put a graded question on the table; "problem" and
+    # "explain" put none. A chat turn only, and only where no question is already open.
+    door: Door | None = None
 
 
 class StartingPointSubmit(BaseModel):

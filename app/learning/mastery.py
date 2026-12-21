@@ -616,6 +616,30 @@ async def kc_statuses(
     return {kc: s.status(evidence.get(kc)) for kc, s in standings.items()}
 
 
+class Stand(NamedTuple):
+    """Where a component stands and why, as the learner is told it."""
+
+    status: rollups.KCStatus
+    reason: str | None
+    measured: bool
+
+
+async def where_it_stands(
+    session: AsyncSession, learner_id: uuid.UUID, kc_ids: Sequence[uuid.UUID]
+) -> dict[uuid.UUID, Stand]:
+    """Each component's state with its one-line reason (W9). Read before and after an answer, it
+    says what the answer changed; the same rule the progress map uses."""
+    now = datetime.now(UTC)
+    standings = await kc_standings(session, learner_id, kc_ids, now=now)
+    evidence = await kc_evidence(session, learner_id, kc_ids)
+    return {
+        kc: Stand(
+            s.status(evidence.get(kc)), s.reason(evidence.get(kc), now=now), bool(s.measured_at)
+        )
+        for kc, s in standings.items()
+    }
+
+
 async def _record_achievements(
     session: AsyncSession,
     learner_id: uuid.UUID,

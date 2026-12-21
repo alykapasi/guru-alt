@@ -51,7 +51,7 @@ test("a tutoring turn makes the browser reach nothing but the app and its API", 
   await signIn(page);
   await page.goto("/app/chat");
   await page.getByRole("button", { name: "New chat" }).click();
-  await page.getByRole("button", { name: /General — no library grounding/ }).click();
+  await page.getByRole("button", { name: /Anything, without using my files/ }).click();
   await page.getByRole("button", { name: "Start chat" }).click();
   await expect(page).toHaveURL(/\/app\/chat\/[0-9a-f-]{36}/);
   await page.getByRole("button", { name: "Agentic" }).click();

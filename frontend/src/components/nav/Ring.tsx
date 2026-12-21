@@ -8,6 +8,7 @@ export function Ring({
   size = 40,
   dashed = false,
   done = false,
+  weak = false,
   children,
 }: {
   share: number;
@@ -15,6 +16,8 @@ export function Ring({
   dashed?: boolean;
   /** Mastered: the arc turns success green. */
   done?: boolean;
+  /** Measured, and more often wrong than right: the arc turns to the warning colour. */
+  weak?: boolean;
   children?: ReactNode;
 }) {
   const stroke = 3.5;
@@ -46,7 +49,7 @@ export function Ring({
             strokeLinecap="round"
             strokeDasharray={c}
             strokeDashoffset={c * (1 - Math.min(share, 1))}
-            className={`${done ? "stroke-success" : "stroke-primary"} transition-[stroke-dashoffset] duration-500`}
+            className={`${done ? "stroke-success" : weak ? "stroke-warning" : "stroke-primary"} transition-[stroke-dashoffset] duration-500`}
           />
         )}
       </svg>

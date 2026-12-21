@@ -222,6 +222,12 @@ See MASTERPLAN §7 for the full decision table + rationale. The load-bearing one
   unclear one is not marked at all, and a `safety` skill is never called mastered until the
   grader for its form has measured agreement of 0.8. Audio, video and timed skills are taught and
   labelled as unchecked. Never raise a value in `QUALITY` without that measurement.
+- **A result says what changed and why** (W9, V25) — `mastery.where_it_stands` is the one source of
+  a component's state and reason; numbers sit behind a tap, and a guess never looks measured. One
+  main action per screen. Learner-facing prompts include `MATH_FORMAT`
+  (`app/learning/math_text.py`); replies are capped at 150 words of plain prose and split by the
+  client. The four ways into a chat are `ChatTurnRequest.door`; only `quiz` and `teach_back` are
+  graded. [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md) is the owner's five-minute check.
 - **Accessible at phone width** (S53) — one breakpoint (`WIDE_QUERY`, 1024 px); below it side
   panels are native modal sheets (`SidePanel`), so focus, Escape and the backdrop come from the
   browser. Every screen a journey reaches is scanned by axe, and serious or critical violations

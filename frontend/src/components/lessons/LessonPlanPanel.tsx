@@ -13,6 +13,7 @@ import type { components } from "../../api/schema";
 import { GoalStatusBar } from "./GoalStatusBar";
 import { LessonStepRow } from "./LessonStepRow";
 import { useStartPractice } from "../../hooks/useStartPractice";
+import { useStandings } from "../../hooks/useStandings";
 
 type PlacementResult = components["schemas"]["PlacementResultRead"];
 
@@ -101,6 +102,7 @@ export function LessonPlanPanel({
   const decideDetour = useDecideDetour(subjectId);
   const fromBeginning = useStartFromBeginning(subjectId);
   const activeStep = plan?.steps.find((s) => s.status === "active");
+  const standings = useStandings(subjectId);
   const { data: activeKC } = useKC(activeStep?.kc_id);
   const practice = useStartPractice(subjectId, activeKC?.name);
 
@@ -158,6 +160,7 @@ export function LessonPlanPanel({
             <LessonStepRow
               key={step.order}
               step={step}
+              standing={standings.get(step.kc_id)}
               onDecide={(decision) => decideDetour.mutate({ prereqKcId: step.kc_id, decision })}
               deciding={decideDetour.isPending}
             />
@@ -165,6 +168,7 @@ export function LessonPlanPanel({
             <LessonStepRow // By component for a new step, so a test-out open in it survives the plan reordering.
               key={step.step_type === "new" ? step.kc_id : step.order}
               step={step}
+              standing={standings.get(step.kc_id)}
               subjectId={subjectId}
             />
           ),

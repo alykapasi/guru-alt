@@ -23,7 +23,7 @@ from collections.abc import Sequence
 from pydantic import BaseModel
 
 from app.agent.untrusted import as_untrusted
-from app.learning import diagnosis
+from app.learning import diagnosis, math_text
 from app.learning.diagnosis import Diagnosis
 from app.learning.grading import GradeResult, GradingProvenance
 from app.llm import ChatMessage, ChatRole, LLMClient, ModelRole, Usage
@@ -218,7 +218,7 @@ def _build_prompt(
 def _parse_grade(content: str, *, response_text: str = "") -> _RubricGrade:
     """Extract and validate the JSON grade, tolerating prose around the object."""
     try:
-        data = json.loads(_extract_json(content))
+        data = math_text.loads(_extract_json(content))
     except json.JSONDecodeError as err:
         raise RubricGradingError(f"unparseable grade: {content!r}") from err
     try:

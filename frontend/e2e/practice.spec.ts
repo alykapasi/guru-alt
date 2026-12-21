@@ -117,10 +117,13 @@ test("a poor answer is marked, explained, and moves the estimate down", async ({
   // deliberately drops — `incomplete` names no specific failure, so it rendered as no reason
   // at all and this journey would have had nothing to check.
   await expect(grade.getByText("The idea itself needs another look")).toBeVisible();
-  // Movement, shown as a direction rather than asserted as a number: the estimator's exact
-  // step is its own business and pinning it here would make this journey fail on a tuning
-  // change that broke nothing.
-  await expect(grade.getByText(/%\s*→\s*\d+%|unchanged at/)).toBeVisible();
+  // Where the idea now stands, in words, with a reason; the number is one tap away (W9). Which
+  // number is not asserted: the estimator's exact step is its own business.
+  await expect(grade.getByText("was not checked yet")).toBeVisible();
+  const number = grade.getByText(/\d+% expected score/);
+  await expect(number).toBeHidden();
+  await grade.locator("summary").first().click();
+  await expect(number).toBeVisible();
 });
 
 test("a real attempt is marked correct and ends the round", async ({ page }) => {
@@ -136,11 +139,11 @@ test("a real attempt is marked correct and ends the round", async ({ page }) => 
   await expect(grade.getByText("The idea itself needs another look")).toHaveCount(0);
 
   // The round is over, and the panel says so in the understated way the design calls for. The
-  // composer being disabled is the half that matters: an answer typed into a finished round
+  // answer box being gone is the half that matters: an answer typed into a finished round
   // would be graded against an item the workflow has already closed.
   const panel = page.getByRole("complementary");
   await expect(panel.getByText("Correct — nice work!")).toBeVisible();
-  await expect(page.getByPlaceholder("Your answer…")).toBeDisabled();
+  await expect(page.getByPlaceholder("Your answer…")).toHaveCount(0);
   await expect(panel.getByRole("link", { name: "Back to lesson plan" })).toBeVisible();
 });
 

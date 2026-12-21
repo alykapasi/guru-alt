@@ -1,3 +1,5 @@
+import { hasMath } from "../content/hasMath";
+import { RichText } from "../content/RichText";
 import { useEffect, useRef } from "react";
 import { FileText, X } from "lucide-react";
 import { useChunk, useSource } from "../../api/hooks";
@@ -48,7 +50,11 @@ export function CitationBody({
           </p>
         )}
       </div>
-      <p className="text-body text-base-content/90 whitespace-pre-wrap">{text}</p>
+      {text && hasMath(text) ? (
+        <RichText content={text} className="text-base-content/90 whitespace-pre-wrap" />
+      ) : (
+        <p className="text-body text-base-content/90 whitespace-pre-wrap">{text}</p>
+      )}
     </>
   );
 }

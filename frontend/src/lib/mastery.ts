@@ -10,12 +10,37 @@ export function expectedScorePercent(ability: number): number {
   return Math.round((100 / (1 + Math.exp(-ability))) * 10) / 10;
 }
 
-/** v1-arbitrary bands on uncertainty, matching TECHNICAL_DESIGN §7.4's own target UX language
- * ("Calculus 62% (wide)") — not calibrated against real outcome data. */
-export function masteryQualifier(uncertainty: number): string {
-  if (uncertainty >= 0.7) return "wide";
-  if (uncertainty >= 0.4) return "developing";
-  return "confident";
+/** How sure Guru is of a number, in plain words (W9). The bands on uncertainty are
+ * v1-arbitrary, not calibrated against real outcome data. */
+export function confidenceWords(uncertainty: number): string {
+  if (uncertainty >= 0.7) return "still working it out";
+  if (uncertainty >= 0.4) return "getting clearer";
+  return "fairly sure";
+}
+
+/** Where one idea stands, as the learner sees it. The server's four states (W3, W5), with "in
+ * progress" split by whether the answers so far are more often wrong than right: "weak" is a
+ * finding, and must not look like "never checked" or "only a guess". */
+export type Standing = "untested" | "guess" | "weak" | "coming" | "mastered";
+
+export const STANDING_LABEL: Record<Standing, string> = {
+  untested: "Not checked yet",
+  guess: "Just a guess",
+  weak: "Needs work",
+  coming: "Getting there",
+  mastered: "Mastered",
+};
+
+/** Why something is mastered, where the server only gives a reason for what is not. */
+export const MASTERED_REASON = "You've shown this on your own, more than once and with a gap.";
+
+export function standingOf(
+  status: "untested" | "inferred" | "in_progress" | "mastered",
+  ability: number,
+): Standing {
+  if (status === "inferred") return "guess";
+  if (status === "in_progress") return ability < 0 ? "weak" : "coming";
+  return status;
 }
 
 /** How much of a subject or topic has been assessed at all. */

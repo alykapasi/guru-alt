@@ -14,6 +14,7 @@ from enum import StrEnum
 
 from pydantic import BaseModel
 
+from app.learning import math_text
 from app.learning.grading import GradeResult, GradingProvenance
 from app.learning.modality import Modality
 from app.learning.rubric_grading import PASS_THRESHOLD, RubricGradingError
@@ -140,7 +141,7 @@ def _parse(content: str, criteria: Sequence[str]) -> list[Criterion]:
     ways, or answered in a word we do not know is unclear, never met."""
     start, end = content.find("{"), content.rfind("}")
     try:
-        data = json.loads(content[start : end + 1]) if start != -1 and end > start else None
+        data = math_text.loads(content[start : end + 1]) if start != -1 and end > start else None
     except json.JSONDecodeError:
         data = None
     raw = data.get("criteria") if isinstance(data, dict) else None

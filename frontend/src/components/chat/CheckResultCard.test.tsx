@@ -1,5 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { CheckResultCard } from "./CheckResultCard";
 import type { CheckComponent, CheckResult } from "../../api/sse";
 
@@ -98,9 +100,8 @@ describe("the graded-answer card", () => {
         })}
       />,
     );
-    expect(
-      screen.getByText(/Right method, slip along the way — The method was right/),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/Right method, slip along the way/)).toBeInTheDocument();
+    expect(screen.getByText(/The method was right; a sign was dropped/)).toBeInTheDocument();
   });
 
   it("says what the percentages mean, because they are not what they look like", () => {
@@ -121,8 +122,9 @@ describe("the graded-answer card", () => {
         })}
       />,
     );
-    expect(screen.getByText("Projection")).toBeInTheDocument();
-    expect(screen.getByText("Least squares")).toBeInTheDocument();
+    const [parts] = screen.getAllByRole("list");
+    expect(within(parts).getByText("Projection")).toBeInTheDocument();
+    expect(within(parts).getByText("Least squares")).toBeInTheDocument();
   });
 });
 
@@ -215,5 +217,123 @@ describe("a mistake that keeps coming back", () => {
     expect(screen.getByText("You said how it went")).toBeInTheDocument();
     expect(screen.getByText(/doesn't count as shown/)).toBeInTheDocument();
     expect(screen.queryByText(/Marked|%/)).not.toBeInTheDocument();
+  });
+});
+
+describe("where the idea stands after an answer (W9)", () => {
+  beforeEach(() => localStorage.clear());
+
+  const moved = (overrides: Partial<CheckComponent> = {}) =>
+    result({
+      components: [
+        component({
+          ability: 0.3,
+          status: "in_progress",
+          prior_status: "untested",
+          status_reason: "A few more correct answers on this.",
+          first_evidence: true,
+          ...overrides,
+        }),
+      ],
+    });
+
+  it("leads with the new state and why, and never a level the learner never had", () => {
+    render(<CheckResultCard result={moved()} />);
+    expect(screen.getByText("Getting there")).toBeInTheDocument();
+    expect(screen.getByText("was not checked yet")).toBeInTheDocument();
+    expect(
+      screen.getByText("Your first answer on this. A few more correct answers on this."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/50%/)).not.toBeInTheDocument();
+  });
+
+  it("calls an idea weak only once answers say so", () => {
+    render(<CheckResultCard result={moved({ ability: -0.4 })} />);
+    expect(screen.getByText("Needs work")).toBeInTheDocument();
+  });
+
+  it("says why something counts as mastered", () => {
+    render(<CheckResultCard result={moved({ status: "mastered", status_reason: null })} />);
+    expect(screen.getByText("Mastered")).toBeInTheDocument();
+    expect(screen.getByText(/shown this on your own/)).toBeInTheDocument();
+  });
+
+  it("explains the map beside the first change to it, and only there", () => {
+    const { unmount } = render(<CheckResultCard result={moved()} />);
+    expect(screen.getByRole("note")).toHaveTextContent(/keeps a map/);
+    unmount();
+    const again = render(<CheckResultCard result={moved()} />);
+    expect(screen.getByRole("note")).toBeInTheDocument(); // the same result, after a reload
+    again.unmount();
+    render(<CheckResultCard result={{ ...moved(), item_id: "item-2" }} />);
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+  });
+
+  it("sets an equation in the grader's remark", async () => {
+    const { container } = render(
+      <CheckResultCard
+        result={moved({ failure_kind: "procedural", failure_detail: "You lost the $x^2$ term." })}
+      />,
+    );
+    await vi.waitFor(() => expect(container.querySelector(".katex")).not.toBeNull());
+  });
+});
+
+describe("the offer to check what may be behind a wrong answer (W3, W9)", () => {
+  const probe = {
+    offer_id: "o1",
+    kc_id: "k2",
+    kc_name: "Fractions",
+    auto: false,
+    offer_auto_switch: false,
+  };
+
+  function show(latest = true) {
+    const posted: { url: string; body: unknown }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (request: Request) => {
+        const sent = JSON.parse((await request.text()) || "{}");
+        posted.push({ url: request.url, body: sent });
+        const body = request.url.includes("/probe-offers/")
+          ? {
+              kc_id: "k2",
+              item: sent.decision === "accept" ? { id: "i2", stem: "What is 1/2 + 1/4?" } : null,
+            }
+          : { correct: false, score: 0 };
+        return new Response(JSON.stringify(body), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }),
+    );
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <CheckResultCard result={result({ correct: false, probe })} latest={latest} />
+      </QueryClientProvider>,
+    );
+    return posted;
+  }
+
+  it("asks one question about the earlier idea and says what it showed", async () => {
+    const posted = show();
+    await userEvent.click(screen.getByRole("button", { name: "Check it" }));
+    expect(await screen.findByText("What is 1/2 + 1/4?")).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Your answer"), "2/6");
+    await userEvent.click(screen.getByRole("button", { name: "Check answer" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("Fractions needs some work too");
+    expect(posted[1]).toMatchObject({ body: { response: { text: "2/6" } } });
+  });
+
+  it("goes away when declined, and is recorded as declined", async () => {
+    const posted = show();
+    await userEvent.click(screen.getByRole("button", { name: "Not now" }));
+    expect(screen.queryByText(/may be down to/)).not.toBeInTheDocument();
+    expect(posted[0].body).toEqual({ decision: "decline" });
+  });
+
+  it("is only offered on the newest result", () => {
+    show(false);
+    expect(screen.queryByText(/may be down to/)).not.toBeInTheDocument();
   });
 });

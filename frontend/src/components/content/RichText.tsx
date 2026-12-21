@@ -6,6 +6,8 @@ export interface RichTextProps {
   citations?: Citation[];
   onCitationClick?: (citation: Citation) => void;
   className?: string;
+  /** Inside a line of other text: no paragraphs of its own, and the size of what is around it. */
+  inline?: boolean;
 }
 
 // Markdown, math and the unified pipeline are around 300kB — a third of the bundle, and of no
@@ -22,7 +24,15 @@ const RichTextContent = lazy(() => import("./RichTextContent"));
  */
 export function RichText(props: RichTextProps) {
   return (
-    <Suspense fallback={<p className="text-body whitespace-pre-wrap">{props.content}</p>}>
+    <Suspense
+      fallback={
+        props.inline ? (
+          <span>{props.content}</span>
+        ) : (
+          <p className="text-body whitespace-pre-wrap">{props.content}</p>
+        )
+      }
+    >
       <RichTextContent {...props} />
     </Suspense>
   );

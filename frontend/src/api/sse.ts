@@ -1,4 +1,5 @@
 import { apiFetch, failureMessage } from "./client";
+import type { components } from "./schema";
 
 export interface UsageEvent {
   input_tokens: number;
@@ -42,7 +43,16 @@ export interface CheckComponent {
    * nothing was diagnosed, 0 when this is the first time. A count of independent observations
    * is the one signal here that does not rest on the model being calibrated. */
   recurrence: number | null;
+  /** Where the idea stands after this answer, why, and where it stood before (W9). Absent on
+   * results stored before these were kept. */
+  status?: KCStatus | null;
+  status_reason?: string | null;
+  prior_status?: KCStatus | null;
+  /** Nothing had been measured before, so `prior_ability` is only a default. */
+  first_evidence?: boolean;
 }
+
+type KCStatus = components["schemas"]["KCStatus"];
 
 export interface CheckResult {
   item_id: string;
@@ -55,6 +65,8 @@ export interface CheckResult {
   recorded?: boolean;
   /** The learner's own word for how it went, which never counts as shown. */
   self_reported?: boolean;
+  /** Guru's offer to check what may be behind a wrong answer (W3, W9). */
+  probe?: components["schemas"]["ProbeOfferRead"] | null;
 }
 
 /** The literal [N] marker in a message's content, mapped to the chunk it cites — see
@@ -113,7 +125,11 @@ export interface SendMessageBody {
   rating?: number;
   /** Uploaded photos answering a hands-on task (W8). */
   photo_ids?: string[];
+  /** How the learner chose to begin a chat (W9). */
+  door?: Door;
 }
+
+export type Door = NonNullable<components["schemas"]["ChatTurnRequest"]["door"]>;
 
 /** The SSE frames that mean the turn reached an end the backend recorded. A stream that stops
  * without one of these did not finish — it was cut off — which is precisely what the old

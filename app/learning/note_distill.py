@@ -17,6 +17,7 @@ from dataclasses import dataclass
 
 import structlog
 
+from app.learning import math_text
 from app.llm import ChatMessage, ChatRole, LLMClient
 from app.llm.types import ModelRole, Usage
 
@@ -55,7 +56,7 @@ DISTILL_SYSTEM_PROMPT = (
     "the catalog given. Cite the evidence each atom came from using the bracketed labels in "
     'the prompt, as "provenance": {"refs": ["m3", "o1"]} — only labels that actually appear.\n\n'
     'Reply with JSON only: {"atoms": [{"id": "...", "kind": "...", "kc_ids": [], "md": "...", '
-    '"provenance": {"refs": []}}]} — or {"no_change": true}.'
+    '"provenance": {"refs": []}}]} — or {"no_change": true}.' + math_text.MATH_IN_JSON
 )
 
 ABSORB_SYSTEM_PROMPT = (
@@ -64,13 +65,14 @@ ABSORB_SYSTEM_PROMPT = (
     "changed updates the matching atom; content they removed is deleted (their edit is the "
     "authority, even over their own earlier notes). Keep ids for atoms you carry forward. "
     'Reply with JSON only: {"atoms": [...]} in the same atom schema you were given.'
+    + math_text.MATH_IN_JSON
 )
 
 RENDER_SYSTEM_PROMPT = (
     "You write a learner's personal study notes as one coherent markdown document from the "
     "atom list given. The atoms are your source material — order and group them as the format "
     "demands; do not invent facts that are not in the atoms; keep every 'callout' visible. "
-    "Write an actual document, not a list of fragments."
+    "Write an actual document, not a list of fragments. " + math_text.MATH_FORMAT
 )
 
 _FORMAT_INSTRUCTIONS = {
@@ -168,7 +170,7 @@ def parse_atoms_payload(reply: str) -> dict | None:
     unusable — the caller keeps the old substrate.
     """
     try:
-        data = json.loads(_extract_json(reply))
+        data = math_text.loads(_extract_json(reply))
     except (json.JSONDecodeError, ValueError) as exc:
         log.warning("note_distill.parse_failed", error=type(exc).__name__)
         return None

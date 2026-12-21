@@ -115,7 +115,21 @@ No spaced all-caps labels anywhere. Reading measure: `max-w-reading` (68ch).
   was that pitched?". A margin note, "What I'm noticing", fills in as the learner chooses (on
   wide screens; on a phone it appears only at the end). Once the answer is marked it becomes
   "Here's what I noticed": each note with the setting it suggests, editable, saved only on
-  "Keep these settings". No questions about learning styles.
+  "Keep this setting". Wanting to try first is a guess Guru keeps loosely, not a setting. No
+  questions about learning styles.
+- **Where an idea stands** (`StandingBadge`): *Not checked yet* (dashed outline), *Just a guess*
+  (dotted), *Needs work* (warning), *Getting there* (blue tint), *Mastered* (green). Each has its
+  own words, icon and outline, so the five are told apart without colour. The map, the plan and the
+  result card all use it. Always beside it: one line saying why.
+- **Result card** (`CheckResultCard`): the idea, its standing, what it was before, and the reason.
+  Scores and percentages wait under "Show the numbers".
+- **One main action per screen**: one primary button; everything else is quiet. When a round ends,
+  `RoundEnd` replaces the composer, so there is never a dead box.
+- **Ways in** (`Doors`): four quiet paper cards, on Today under the next lesson and in an empty chat.
+  The message box always works without them.
+- **Explained once** (`FirstTimeNote`): a one- or two-line note beside a thing the first time it
+  appears in this browser. No tour.
+- **Long replies**: past 150 words of plain prose a tutor turn shows its first part and "Keep going".
 - **Composer**: one paper sheet pinned to the bottom: textarea, mode chips and send button in the
   same frame.
 - **Display maths**: centred, scrolls horizontally on its own, room above and below.

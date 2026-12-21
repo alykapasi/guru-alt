@@ -1,7 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useConversation, useItem, useMessages } from "../api/hooks";
-import { isTerminal, stopTurn, streamTurn, type ItemEvent, type SendMessageBody } from "../api/sse";
+import {
+  isTerminal,
+  stopTurn,
+  streamTurn,
+  type Door,
+  type ItemEvent,
+  type SendMessageBody,
+} from "../api/sse";
 import type { components } from "../api/schema";
 
 type PracticeStateRead = components["schemas"]["PracticeStateRead"];
@@ -18,6 +25,7 @@ interface TurnOpts {
   rating?: number;
   /** Uploaded photos that answer a hands-on task (W8). */
   photoIds?: string[];
+  door?: Door;
 }
 
 /** A turn that ended without the backend recording a reply, kept so it can be tried again
@@ -116,6 +124,7 @@ export function useChatConversation(conversationId: string | undefined) {
         client_turn_id: turn.clientTurnId,
         rating: turn.opts.rating,
         photo_ids: turn.opts.photoIds,
+        door: turn.opts.door,
       };
       const controller = new AbortController();
       abortRef.current = controller;

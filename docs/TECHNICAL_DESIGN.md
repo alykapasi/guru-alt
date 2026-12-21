@@ -415,6 +415,22 @@ The bars for `curiosity` and `safety`, and the safety counts, are uncalibrated.
 - **Photos** are `attempt_photos` rows (`app/services/attempt_photos.py`), not sources: never
   searched, quoted or shared. The row outlives the picture, so a deleted photo cannot count twice.
 
+### 7.4d What the learner is told, and how they can begin (W9, V25)
+
+- **State and reason.** `mastery.where_it_stands` returns each component's state, a one-line reason
+  and whether it was measured. `turn_common.build_check_result` puts the state before and after on
+  the stored grade, so a reload says the same thing; the map uses the same rule (`KCStanding.status` and `.reason`).
+- **Reply length.** `app/services/reply_format.py` asks for 120 words and allows 150. A longer reply
+  is logged as `reply.over_limit` and split by the client (`replyParts.ts`) without a model call.
+  Lessons laid out in blocks are exempt. `tests/fixtures/reply_parts.json` holds both sides to one
+  rule.
+- **Equations.** Every prompt that writes learner-facing text includes `MATH_FORMAT`
+  (`app/learning/math_text.py`), the one form the client reads. The same module's `loads` accepts
+  the unescaped backslashes models leave in JSON.
+- **Ways in.** `ChatTurnRequest.door` is `problem`, `explain`, `quiz` or `teach_back`. It applies to
+  one turn, skips the goal gate, and adds a note to the instructions. `problem` and `explain` pose
+  no question. `teach_back` creates a written item on the component under way, graded like any other.
+
 ### 7.5 Event log = DKT's training set
 
 Every interaction appends an immutable `learning_event`: `(learner_id, kc_ids, item_id, response,
@@ -494,7 +510,10 @@ class LearnerProfile(Protocol):
   the likeliest prerequisite (the grader's named one, else the one W3 would blame most); the offer
   rides on the grade and `POST /probe-offers/{id}` takes or declines it. It runs by itself only
   under the `auto_probe` setting, which Guru never sets: once steering is fairly sure and at least
-  `STEERING_SWITCH_MEAN`, an offer suggests the switch, once.
+  `GURU_LEADS_MEAN` (`app/services/steering.py`), an offer suggests the switch, once. A settled
+  lean either way also tells the tutor who takes the lead, except while a question is on the
+  table. A first lesson's choice (try first, or see an example) is stored as a stated claim here,
+  not as a setting (W9).
 
 ---
 

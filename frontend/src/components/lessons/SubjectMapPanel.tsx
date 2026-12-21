@@ -1,7 +1,10 @@
+import { MathText } from "../content/MathText";
 import { Loader } from "lucide-react";
 import { useBranchAction, useSubjectMap } from "../../api/hooks";
 import type { components } from "../../api/schema";
 import { GroundingNote } from "./GroundingNote";
+import { StandingBadge } from "../StandingBadge";
+import { useStandings } from "../../hooks/useStandings";
 
 type Topic = components["schemas"]["MapTopicRead"];
 
@@ -23,6 +26,7 @@ export function SubjectMapPanel({
   sourcesOnly: boolean;
 }) {
   const { data: map } = useSubjectMap(subjectId);
+  const standings = useStandings(subjectId);
   const act = useBranchAction(subjectId);
   if (!map?.topics.length) return null;
   const unsourced = map.topics.some((t) => t.kcs.some((k) => k.grounding.state === "model_only"));
@@ -60,7 +64,12 @@ export function SubjectMapPanel({
                   <ul className="flex flex-col gap-3 py-3">
                     {topic.kcs.map((kc) => (
                       <li key={kc.id} className="flex flex-col gap-1">
-                        <p className="text-body">{kc.name}</p>
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                          <p className="text-body">
+                            <MathText>{kc.name}</MathText>
+                          </p>
+                          <StandingBadge standing={standings.get(kc.id) ?? "untested"} />
+                        </div>
                         <GroundingNote grounding={kc.grounding} />
                       </li>
                     ))}

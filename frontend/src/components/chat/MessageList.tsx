@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { MessageBlock } from "./MessageBlock";
 import { ToolCallChip } from "./ToolCallChip";
 import { CheckResultCard } from "./CheckResultCard";
@@ -45,6 +45,14 @@ export function MessageList({
    * closing note on a narrow screen). */
   after?: ReactNode;
 }) {
+  // Parts opened while a reply was arriving stay open once it is saved, when the same reply is
+  // drawn again as an ordinary message. A new turn starts folded.
+  const [opened, setOpened] = useState(1);
+  const [wasPending, setWasPending] = useState(!!pending);
+  if (!!pending !== wasPending) {
+    setWasPending(!!pending);
+    if (pending) setOpened(1);
+  }
   const logRef = useRef<HTMLDivElement>(null);
 
   // Keyed on the *newest* message, not on how many there are (S62). Loading earlier messages
@@ -97,11 +105,17 @@ export function MessageList({
             interrupted={m.interrupted ?? null}
             blocks={(m.blocks as LessonBlock[] | null | undefined) ?? null}
             shownBlocks={lessonShown}
+            shownParts={m.id === newestId ? opened : 1}
           />
           {/* Rendered from the transcript rather than from the stream, so it survives a
               reload and scrolls back with the conversation it belongs to. The turn that
               reported it is the turn it sits under. */}
-          {m.check_result && <CheckResultCard result={m.check_result as unknown as CheckResult} />}
+          {m.check_result && (
+            <CheckResultCard
+              result={m.check_result as unknown as CheckResult}
+              latest={m.id === newestId}
+            />
+          )}
         </div>
       ))}
       {pending && (
@@ -128,6 +142,7 @@ export function MessageList({
             // Read as it arrives, so a lesson's blocks appear while they are being written.
             blocks={pendingIsLesson ? parseLiveBlocks(pending.assistantText) : null}
             shownBlocks={lessonShown}
+            onShowParts={setOpened}
           />
         </>
       )}

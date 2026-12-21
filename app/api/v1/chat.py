@@ -450,7 +450,7 @@ async def _choose_flow(
         return FlowChoice(TurnFlow.WORKFLOW, workflow_paused=True, resume=True)
     if data.mode == "workflow":
         return FlowChoice(TurnFlow.WORKFLOW, workflow_paused=False, resume=False)
-    if conversation.goal is not None:
+    if conversation.goal is not None or data.door is not None:
         return FlowChoice(TurnFlow.TUTOR, workflow_paused=False, resume=False)
     if await refinement_svc.is_awaiting_reply(llm, conversation.id):
         return FlowChoice(TurnFlow.REFINEMENT, workflow_paused=False, resume=True)
@@ -539,6 +539,7 @@ def _build_stream(
         persist_user=False,
         practice_paused=choice.practice_paused,
         pose_check=choice.pose_check,
+        door=data.door,
         attempt_id=attempt_id,
     )
 

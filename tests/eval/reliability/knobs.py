@@ -184,11 +184,21 @@ KNOBS: list[Knob] = [
         settled_by="how often stated claims agree with what outcomes later show",
     ),
     Knob(
-        id="probe.steering_switch_mean",
-        where="app.services.probes.STEERING_SWITCH_MEAN",
+        id="steering.guru_leads_mean",
+        where="app.services.steering.GURU_LEADS_MEAN",
         value=0.7,
-        governs="how far steering must lean to Guru before the auto-probe switch is offered",
+        governs=(
+            "how far steering must lean to Guru before the tutor leads and the auto-probe "
+            "switch is offered"
+        ),
         settled_by="the share of learners offered the switch who take it and keep it on",
+    ),
+    Knob(
+        id="steering.learner_leads_mean",
+        where="app.services.steering.LEARNER_LEADS_MEAN",
+        value=0.3,
+        governs="how far steering must lean to the learner before the tutor only suggests",
+        settled_by="whether learners past it still take the suggestions they are given",
     ),
     Knob(
         id="activity.momentum_up_ratio",
@@ -290,7 +300,7 @@ def live() -> dict[str, float]:
     from app.learning import activity, claims, mastery_policy, posterior, testing_out, tracer
     from app.learning import lesson_plan as learning_plan
     from app.rag.adapters import pdf
-    from app.services import placement, probes
+    from app.services import placement, steering
     from app.services import testing_out as testing_out_svc
 
     s = get_settings()
@@ -316,7 +326,8 @@ def live() -> dict[str, float]:
         "profile.evidence_half_life_days": float(posterior.EVIDENCE_HALF_LIFE_DAYS),
         "profile.new_subject_keep": float(posterior.NEW_SUBJECT_KEEP),
         "profile.stated_prior_strength": float(claims.STATED_PRIOR_STRENGTH),
-        "probe.steering_switch_mean": float(probes.STEERING_SWITCH_MEAN),
+        "steering.guru_leads_mean": float(steering.GURU_LEADS_MEAN),
+        "steering.learner_leads_mean": float(steering.LEARNER_LEADS_MEAN),
         "activity.momentum_up_ratio": float(activity.MOMENTUM_UP_RATIO),
         "activity.momentum_down_ratio": float(activity.MOMENTUM_DOWN_RATIO),
         "placement.some.ability": float(placement._ESTIMATE_BY_LEVEL["some"].ability),
