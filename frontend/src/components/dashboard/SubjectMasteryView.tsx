@@ -1,8 +1,17 @@
+import { MathText } from "../content/MathText";
 import { useState } from "react";
 import { Check } from "lucide-react";
 import { useSubjectMastery } from "../../api/hooks";
 import type { components } from "../../api/schema";
-import { coverageLabel, expectedScorePercent, masteryQualifier } from "../../lib/mastery";
+import {
+  confidenceWords,
+  coverageLabel,
+  expectedScorePercent,
+  MASTERED_REASON,
+  standingOf,
+} from "../../lib/mastery";
+import { FirstTimeNote } from "../FirstTimeNote";
+import { StandingBadge } from "../StandingBadge";
 import { Ring } from "../nav/Ring";
 import { MasteryEvidence } from "./MasteryEvidence";
 import { MasteryRing } from "./MasteryRing";
@@ -10,8 +19,9 @@ import { MasteryRing } from "./MasteryRing";
 type TopicMastery = components["schemas"]["TopicMasteryRead"];
 type KCMastery = components["schemas"]["KCMasteryRead"];
 
-/** One idea on the map: a ring whose arc is the expected score, dashed while nothing has been
- * measured, green once mastered. Choosing it shows what the number rests on. */
+/** One idea on the map. What is drawn says how Guru knows it: a solid ring is measured, a dashed
+ * one with a question mark is only a guess, and an empty dashed one has not been checked.
+ * Choosing it shows why, and what it rests on. */
 function KCNode({
   kc,
   selected,
@@ -21,39 +31,71 @@ function KCNode({
   selected: boolean;
   onSelect: () => void;
 }) {
+  const standing = standingOf(kc.status ?? "untested", kc.ability);
   const percent = kc.assessed ? Math.round(expectedScorePercent(kc.ability)) : null;
   return (
     <button
       type="button"
       aria-pressed={selected}
       onClick={onSelect}
-      className={`rounded-field flex w-28 flex-col items-center gap-2 p-2 text-center transition-colors ${
+      className={`rounded-field flex w-32 flex-col items-center gap-2 p-2 text-center transition-colors ${
         selected ? "" : "hover:bg-base-200/70"
       }`}
     >
-      <Ring share={(percent ?? 0) / 100} size={52} dashed={!kc.assessed} done={kc.mastered}>
-        {kc.mastered ? <Check size={18} className="text-success" /> : percent}
+      <Ring
+        share={(percent ?? 0) / 100}
+        size={52}
+        dashed={!kc.assessed}
+        done={standing === "mastered"}
+        weak={standing === "weak"}
+      >
+        {standing === "mastered" ? (
+          <Check size={18} className="text-success" />
+        ) : standing === "guess" ? (
+          "?"
+        ) : (
+          percent
+        )}
       </Ring>
       <span className="text-caption line-clamp-2">
-        <span className={selected ? "hl" : undefined}>{kc.kc_name}</span>
+        <span className={selected ? "hl" : undefined}>
+          <MathText>{kc.kc_name}</MathText>
+        </span>
       </span>
+      <StandingBadge standing={standing} />
     </button>
   );
 }
 
-/** What a chosen idea's number rests on, beside the map rather than in a tooltip. */
+/** Why a chosen idea stands where it does, beside the map rather than in a tooltip. */
 function KCDetail({ kc }: { kc: KCMastery }) {
+  const standing = standingOf(kc.status ?? "untested", kc.ability);
+  // A guess has a level too, but only as a guess: which way it leans, never a percentage.
+  const lean =
+    standing === "guess" && kc.combined_ability != null
+      ? kc.combined_ability >= 0
+        ? "Guru guesses you may know this."
+        : "Guru guesses this may need work."
+      : null;
   return (
     <div
       aria-live="polite"
       className="bg-base-200 rounded-field flex flex-col gap-1 px-4 py-3 [&_p]:pl-0"
     >
-      <p className="text-body font-semibold">{kc.kc_name}</p>
-      <p className="text-caption text-base-content/70">
-        {kc.assessed
-          ? `${Math.round(expectedScorePercent(kc.ability))}% expected score${kc.mastered ? ", mastered" : ""}`
-          : "No answers on this yet."}
+      <p className="text-body font-semibold">
+        <MathText>{kc.kc_name}</MathText>
       </p>
+      <p className="text-body">
+        {[lean, kc.status_reason ?? (standing === "mastered" ? MASTERED_REASON : null)]
+          .filter(Boolean)
+          .join(" ")}
+      </p>
+      {kc.assessed && (
+        <p className="text-caption text-base-content/70">
+          {Math.round(expectedScorePercent(kc.ability))}% expected score,{" "}
+          {confidenceWords(kc.uncertainty)}
+        </p>
+      )}
       {/* "Mastered" does the most work exactly where the evidence is thinnest, so the evidence
           goes next to it (S14). */}
       <MasteryEvidence kc={kc} />
@@ -77,7 +119,7 @@ function TopicRegion({ topic }: { topic: TopicMastery }) {
         <p className="text-caption text-base-content/70 flex flex-wrap gap-x-3">
           {assessed ? (
             <>
-              <span>{`${Math.round(expectedScorePercent(topic.ability))}% (${masteryQualifier(topic.uncertainty)})`}</span>
+              <span>{`${Math.round(expectedScorePercent(topic.ability))}% (${confidenceWords(topic.uncertainty)})`}</span>
               <span>{coverageLabel(topic.assessed_kcs, topic.total_kcs)}</span>
             </>
           ) : (
@@ -132,6 +174,12 @@ export function SubjectMasteryView({ subjectId }: { subjectId: string }) {
           </p>
         </div>
       </div>
+      {data.assessed_kcs > 0 && (
+        <FirstTimeNote what="confidence" where={subjectId}>
+          The words beside a number say how sure Guru is of it. It starts out unsure and gets surer
+          as you answer. Choose any idea to see why it stands where it does.
+        </FirstTimeNote>
+      )}
       {data.topics.length === 0 ? (
         <p className="text-caption text-base-content/70">No topics yet in this subject.</p>
       ) : (

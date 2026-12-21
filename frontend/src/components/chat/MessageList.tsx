@@ -101,7 +101,12 @@ export function MessageList({
           {/* Rendered from the transcript rather than from the stream, so it survives a
               reload and scrolls back with the conversation it belongs to. The turn that
               reported it is the turn it sits under. */}
-          {m.check_result && <CheckResultCard result={m.check_result as unknown as CheckResult} />}
+          {m.check_result && (
+            <CheckResultCard
+              result={m.check_result as unknown as CheckResult}
+              latest={m.id === newestId}
+            />
+          )}
         </div>
       ))}
       {pending && (

@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.learning.diagnosis import FailureKind
 from app.learning.grading import GradeResult
 from app.learning.lesson_blocks import LessonBlock
-from app.learning.mastery import Estimate
+from app.learning.mastery import Estimate, Stand
 from app.learning.photo_grading import criteria_in
 from app.llm.meter import CallRefused
 from app.llm.types import ChatMessage, ChatRole, Usage
@@ -167,6 +167,8 @@ def build_check_result(
     priors: Mapping[uuid.UUID, Estimate],
     states: Sequence[LearnerKCState],
     kcs: Sequence[KC],
+    before: Mapping[uuid.UUID, Stand],
+    after: Mapping[uuid.UUID, Stand],
     prior_kinds: Mapping[uuid.UUID, Mapping[FailureKind, int]] | None = None,
 ) -> CheckResultRead:
     """The grade, in the form the learner can read (S15).
@@ -208,6 +210,10 @@ def build_check_result(
                     if actionable and diagnosis
                     else None
                 ),
+                status=after[kc.id].status if kc.id in after else None,
+                status_reason=after[kc.id].reason if kc.id in after else None,
+                prior_status=before[kc.id].status if kc.id in before else None,
+                first_evidence=kc.id in before and not before[kc.id].measured,
             )
         )
     return CheckResultRead(

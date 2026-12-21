@@ -16,24 +16,29 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 
+import structlog
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.learning import mastery, propagation
+from app.learning.grading import GradeResult
 from app.learning.posterior import band
 from app.learning.prerequisites import normalise
 from app.llm import LLMClient
 from app.llm.attribution import metered
-from app.models.assessment import Item, ItemType
+from app.models.assessment import EvidenceKind, Item, ItemType
 from app.models.knowledge import KC, Topic
 from app.models.learning import LearningEvent
 from app.models.lesson_plan import LessonPlan
 from app.models.profile import ProfileDimension
+from app.schemas.assessment import ProbeOfferRead
 from app.services import knowledge as knowledge_svc
 from app.services import lesson_plan as lesson_plan_svc
 from app.services import preferences as preferences_svc
 from app.services import session_runner
+
+log = structlog.get_logger(__name__)
 
 STEERING_SWITCH_MEAN = 0.7
 """How strongly the steering belief must lean toward Guru leading, once fairly sure, before an
@@ -232,6 +237,35 @@ async def offer_after_answer(
         await session.commit()
         return ProbeOffer(offer.id, blocked, prereq, names.get(prereq, ""), auto, suggest)
     return None
+
+
+async def offer_for_grade(
+    session: AsyncSession,
+    learner_id: uuid.UUID,
+    *,
+    kc_ids: list[uuid.UUID],
+    result: GradeResult,
+) -> ProbeOfferRead | None:
+    """``offer_after_answer`` for a graded answer, wherever it was given. Best-effort: the grade
+    has committed, and a failed offer must not turn it into an error. A self-rating, or a photo
+    that could not be marked, is not evidence of a gap (S56, W8)."""
+    if not result.recorded or result.evidence_kind is EvidenceKind.SELF_REPORTED:
+        return None
+    try:
+        offer = await offer_after_answer(session, learner_id, kc_ids=kc_ids, score=result.score)
+    except Exception:
+        log.exception("probes.offer_failed", learner_id=str(learner_id))
+        await session.rollback()
+        return None
+    if offer is None:
+        return None
+    return ProbeOfferRead(
+        offer_id=offer.offer_id,
+        kc_id=offer.kc_id,
+        kc_name=offer.kc_name,
+        auto=offer.auto,
+        offer_auto_switch=offer.offer_auto_switch,
+    )
 
 
 def _response(learner_id: uuid.UUID, offer: LearningEvent, decision: str) -> LearningEvent:

@@ -40,6 +40,7 @@ from app.services import check_criteria as check_criteria_svc
 from app.services import decisions as decisions_svc
 from app.services import knowledge as knowledge_svc
 from app.services import learner_context
+from app.services import probes as probes_svc
 from app.services import session_runner as session_runner_svc
 from app.services.assessment import item_to_read
 from app.services.grounding import format_grounding
@@ -77,6 +78,9 @@ class CheckOutcome:
     item: Item
     result: GradeResult
     priors: Mapping[uuid.UUID, mastery.Estimate]
+    # Where each component stood before this answer and stands after it (W9).
+    before: Mapping[uuid.UUID, mastery.Stand]
+    after: Mapping[uuid.UUID, mastery.Stand]
     states: Sequence[LearnerKCState]
     # How often each failure kind has already come up per component, read before this attempt
     # was recorded (S09). A slip and a settled wrong idea are the same shape on one attempt,
@@ -113,6 +117,8 @@ def _check_result(outcome: CheckOutcome, kcs: Sequence[KC]) -> CheckResultRead:
         priors=outcome.priors,
         states=outcome.states,
         kcs=kcs,
+        before=outcome.before,
+        after=outcome.after,
         prior_kinds=outcome.prior_kinds,
     )
 
@@ -375,6 +381,7 @@ async def _resolve_check(
     # to compare it against is not something a learner can act on.
     kc_ids = [link.kc_id for link in item.kc_links]
     priors = await mastery.estimate_kcs(session, learner_id, kc_ids)
+    before = await mastery.where_it_stands(session, learner_id, kc_ids)
     # Read here too, and for the same reason: once this attempt is recorded the count would
     # include it, and "this is the third time" has to mean three counting this one.
     prior_kinds = await mastery.prior_failure_kinds(session, learner_id, kc_ids)
@@ -403,7 +410,13 @@ async def _resolve_check(
         log.error("chat.check_grading_failed", item_id=str(item.id), error=str(exc), exc_info=True)
         return item, None
     return None, CheckOutcome(
-        item=item, result=result, priors=priors, states=states, prior_kinds=prior_kinds
+        item=item,
+        result=result,
+        priors=priors,
+        before=before,
+        after=await mastery.where_it_stands(session, learner_id, kc_ids),
+        states=states,
+        prior_kinds=prior_kinds,
     )
 
 
@@ -587,6 +600,9 @@ async def run_tutor_turn(
         kcs = await knowledge_svc.get_kcs(session, [link.kc_id for link in outcome.item.kc_links])
         notes.append(_feedback_note(outcome, {kc.id: kc.name for kc in kcs}))
         check_result = _check_result(outcome, kcs)
+        check_result.probe = await probes_svc.offer_for_grade(
+            session, learner_id, kc_ids=[kc.id for kc in kcs], result=outcome.result
+        )
     elif practice_paused:
         notes.append(PAUSED_PRACTICE_NOTE)
     elif pose_check and open_check is None and context.plan is not None and subject_id is not None:

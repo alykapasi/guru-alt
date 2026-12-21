@@ -1,3 +1,4 @@
+import { MathText } from "../content/MathText";
 import { Link } from "react-router-dom";
 import { X } from "lucide-react";
 
@@ -26,7 +27,7 @@ export function FocusBar({
         <X size={20} aria-hidden />
       </Link>
       <p className="font-display min-w-0 flex-1 truncate text-[1.125rem] font-[750] sm:flex-none">
-        {title}
+        <MathText>{title}</MathText>
       </p>
       <ol aria-label="Where you are" className="flex flex-1 items-center gap-1.5 sm:max-w-md">
         {steps.map((label, i) => (

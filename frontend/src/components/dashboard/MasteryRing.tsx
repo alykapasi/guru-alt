@@ -1,4 +1,4 @@
-import { expectedScorePercent, masteryQualifier } from "../../lib/mastery";
+import { expectedScorePercent, confidenceWords } from "../../lib/mastery";
 
 /** The dashboard's progress ring (design brief: moderate gamification, tied to learning, not
  * time-on-app).
@@ -50,8 +50,8 @@ export function MasteryRing({
         {assessed ? (
           <>
             <span className="text-h3">{Math.round(percent)}%</span>
-            <span className="text-base-content/70 text-caption">
-              {masteryQualifier(uncertainty)}
+            <span className="text-base-content/70 text-caption max-w-[5.5rem] text-center leading-tight">
+              {confidenceWords(uncertainty)}
             </span>
           </>
         ) : (

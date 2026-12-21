@@ -1,8 +1,11 @@
+import { MathText } from "../content/MathText";
 import { useState } from "react";
 import { Check, CornerDownRight } from "lucide-react";
 import { useKC } from "../../api/hooks";
 import type { components } from "../../api/schema";
 import { TestOut } from "./TestOut";
+import { StandingBadge } from "../StandingBadge";
+import type { Standing } from "../../lib/mastery";
 
 /** Why a step was passed over without being mastered (W7). */
 const PASSED_OVER: Record<string, { label: string; why: string }> = {
@@ -51,10 +54,13 @@ export function LessonStepRow({
   onDecide,
   deciding,
   subjectId,
+  standing,
 }: {
   step: LessonStep;
   /** The plan's subject; a test-out is only offered where it is given. */
   subjectId?: string;
+  /** Where Guru thinks the idea stands (W9). Shown once there is something to say. */
+  standing?: Standing;
   onDecide?: (decision: "accept" | "skip") => void;
   deciding?: boolean;
 }) {
@@ -100,8 +106,9 @@ export function LessonStepRow({
             isSettled ? "text-base-content/70 line-through" : "text-base-content/90"
           }`}
         >
-          {kc?.name ?? "…"}
+          <MathText>{kc?.name ?? "…"}</MathText>
         </span>
+        {standing && standing !== "untested" && <StandingBadge standing={standing} />}
         <span
           className={`text-caption shrink-0 ${isDetour ? "text-warning" : "text-base-content/70"}`}
         >

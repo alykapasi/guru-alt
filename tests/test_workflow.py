@@ -23,7 +23,7 @@ from app.llm.types import ChatChunk, ModelRole
 from app.main import app
 from app.models.assessment import Item, ItemType
 from app.models.chat import Conversation, ConversationPhase, LLMCall, Message
-from app.models.knowledge import KC, Subject, Topic
+from app.models.knowledge import KC, KCEdge, Subject, Topic
 from app.models.learner import Learner
 from app.models.learning import LearnerKCState, LearningEvent
 from app.models.source import Chunk, Source, SourceKind, SourceStatus
@@ -952,3 +952,56 @@ async def test_after_a_right_answer_the_next_question_comes_without_a_worked_exa
         )
     ]
     assert taught == [True, False]
+
+
+# --- W9: the result says where the idea stands, and offers to check what may be missing ---------
+
+
+async def _answer_once(session: AsyncSession, conv: Conversation, grade: str) -> dict:
+    llm = fake_llm_client(
+        script=[FakeTurn(text=PRESENT), FakeTurn(text=grade), FakeTurn(text=RESPOND_1)]
+    )
+    await _drain(session, llm, conv, user_content="let's practice")
+    events = await _drain(session, llm, conv, user_content="an answer", resume=True)
+    result = next(e.check_result for e in events if e.type in ("awaiting_reply", "done"))
+    assert result is not None
+    return result.model_dump(mode="json")
+
+
+async def test_a_first_answer_reports_the_new_state_its_reason_and_that_it_is_the_first(
+    db_session: AsyncSession,
+) -> None:
+    conv = await _conversation_with_active_step(db_session)
+    component = (await _answer_once(db_session, conv, RIGHT_GRADE))["components"][0]
+    assert component["prior_status"] == "untested"
+    assert component["status"] == "in_progress"
+    assert component["status_reason"]
+    assert component["first_evidence"] is True
+
+
+async def test_a_failed_guided_answer_offers_to_check_a_prerequisite(
+    db_session: AsyncSession,
+) -> None:
+    conv = await _conversation_with_active_step(db_session)
+    assert conv.subject_id is not None
+    plan = await lesson_plan_svc.get_lesson_plan(
+        db_session, learner_id=conv.learner_id, subject_id=conv.subject_id
+    )
+    assert plan is not None
+    kc_id = uuid.UUID(next(s for s in plan.steps if s["status"] == "active")["kc_id"])
+    blocked = await db_session.get(KC, kc_id)
+    assert blocked is not None
+    earlier = KC(topic_id=blocked.topic_id, slug="earlier", name="Earlier idea")
+    db_session.add(earlier)
+    await db_session.flush()
+    db_session.add(KCEdge(prereq_kc_id=earlier.id, kc_id=blocked.id))
+    await db_session.commit()
+
+    probe = (await _answer_once(db_session, conv, WRONG_GRADE))["probe"]
+    assert probe["kc_id"] == str(earlier.id)
+    assert probe["kc_name"] == "Earlier idea"
+
+
+async def test_a_right_answer_offers_no_check(db_session: AsyncSession) -> None:
+    conv = await _conversation_with_active_step(db_session)
+    assert (await _answer_once(db_session, conv, RIGHT_GRADE))["probe"] is None

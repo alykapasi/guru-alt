@@ -7,7 +7,6 @@ import structlog
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import BlobStoreDep, CurrentLearner, LLMClientDep, SessionDep
 from app.core.config import get_settings
@@ -18,7 +17,6 @@ from app.models.assessment import (
     AUTO_GRADABLE,
     RUBRIC_GRADABLE,
     SELF_GRADABLE,
-    EvidenceKind,
     ItemType,
 )
 from app.schemas.assessment import (
@@ -29,7 +27,6 @@ from app.schemas.assessment import (
     KCEstimateRead,
     ProbeDecisionRead,
     ProbeDecisionSubmit,
-    ProbeOfferRead,
     ReviewItemRead,
     TestOutQuestionRead,
     TestOutRead,
@@ -116,10 +113,10 @@ async def answer_item(
         step = None
     # A missed test-out corrects the estimate and nothing else (W5), so it suggests no detour.
     probe = (
-        await _probe_offer(session, learner_id, item_type, result.score, estimates)
-        if step is None
-        and result.recorded
-        and result.evidence_kind is not EvidenceKind.SELF_REPORTED
+        await probes_svc.offer_for_grade(
+            session, learner_id, kc_ids=[e.kc_id for e in estimates], result=result
+        )
+        if step is None and item_type not in SELF_GRADABLE
         else None
     )
     return GradeRead(
@@ -181,36 +178,6 @@ async def test_out(
         passes=step.passes,
         steps=testing_out.STEPS,
         item=svc.item_to_read(item),
-    )
-
-
-async def _probe_offer(
-    session: AsyncSession,
-    learner_id: uuid.UUID,
-    item_type: ItemType,
-    score: float,
-    estimates: list[KCEstimateRead],
-) -> ProbeOfferRead | None:
-    """The probe offer for a failed, graded answer. Best-effort: the grade has committed, and
-    a failed offer must not turn it into an error."""
-    if item_type in SELF_GRADABLE:
-        return None  # a self-rating is not evidence of a gap (S56)
-    try:
-        offer = await probes_svc.offer_after_answer(
-            session, learner_id, kc_ids=[e.kc_id for e in estimates], score=score
-        )
-    except Exception:
-        log.exception("probes.offer_failed", learner_id=str(learner_id))
-        await session.rollback()
-        return None
-    if offer is None:
-        return None
-    return ProbeOfferRead(
-        offer_id=offer.offer_id,
-        kc_id=offer.kc_id,
-        kc_name=offer.kc_name,
-        auto=offer.auto,
-        offer_auto_switch=offer.offer_auto_switch,
     )
 
 

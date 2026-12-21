@@ -1,3 +1,4 @@
+import { MathText } from "../content/MathText";
 import { Link, useNavigate } from "react-router-dom";
 import { CircleCheck, NotebookPen, RotateCcw, Sprout } from "lucide-react";
 import { useCreateConversation, useKC, useLessonPlan } from "../../api/hooks";
@@ -92,7 +93,9 @@ export function ItemPanel({
             </p>
           ) : (
             <div className="flex flex-col gap-3">
-              <p className="text-caption text-base-content/70">{kc?.name ?? "…"}</p>
+              <p className="text-caption text-base-content/70">
+                <MathText>{kc?.name ?? "…"}</MathText>
+              </p>
               {item.item_type === "flashcard" ? (
                 // Keyed on item.id so a new flashcard remounts FlashcardPanel fresh — its local
                 // `back`/`busy` state must not survive a prop change, or the next card renders

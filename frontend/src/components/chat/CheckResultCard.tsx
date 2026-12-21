@@ -8,7 +8,17 @@ import {
   X,
 } from "lucide-react";
 import type { CheckComponent, CheckResult } from "../../api/sse";
-import { expectedScorePercent, masteryQualifier } from "../../lib/mastery";
+import {
+  confidenceWords,
+  expectedScorePercent,
+  MASTERED_REASON,
+  STANDING_LABEL,
+  standingOf,
+} from "../../lib/mastery";
+import { MathText } from "../content/MathText";
+import { FirstTimeNote } from "../FirstTimeNote";
+import { StandingBadge } from "../StandingBadge";
+import { ProbeOffer } from "./ProbeOffer";
 
 /** What happened to an answer the learner gave in conversation (S15).
  *
@@ -79,6 +89,69 @@ function Movement({ component }: { component: CheckComponent }) {
   );
 }
 
+/** Where the idea stands now and why, in one line (W9). The first answer says it is the first:
+ * before it there was no level to have moved from. */
+function StandingLine({ component }: { component: CheckComponent }) {
+  if (!component.status) return null;
+  const standing = standingOf(component.status, component.ability);
+  const was = component.prior_status
+    ? standingOf(component.prior_status, component.prior_ability)
+    : standing;
+  const why = component.status_reason ?? (standing === "mastered" ? MASTERED_REASON : "");
+  return (
+    <>
+      <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
+        <StandingBadge standing={standing} />
+        {was !== standing && (
+          <span className="text-caption text-base-content/70">
+            was {STANDING_LABEL[was].toLowerCase()}
+          </span>
+        )}
+      </span>
+      <p className="text-body w-full">
+        {component.first_evidence ? "Your first answer on this. " : ""}
+        {why}
+      </p>
+    </>
+  );
+}
+
+/** The numbers behind a result, one tap away. */
+function Numbers({ components }: { components: CheckComponent[] }) {
+  return (
+    <details>
+      <summary className="text-caption text-base-content/70 cursor-pointer">
+        Show the numbers
+      </summary>
+      <ul className="flex flex-col gap-1 pt-2">
+        {components.map((component) => (
+          <li
+            key={component.kc_id}
+            className="text-caption text-base-content/70 flex flex-wrap items-baseline gap-x-3"
+          >
+            <span className="text-base-content/80">
+              <MathText>{component.kc_name}</MathText>
+            </span>
+            {component.score !== null && (
+              <span>{Math.round(component.score * 100)}% on this part</span>
+            )}
+            {component.first_evidence ? (
+              <span>{Math.round(expectedScorePercent(component.ability))}% expected score</span>
+            ) : (
+              <Movement component={component} />
+            )}
+            <span>{confidenceWords(component.uncertainty)}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="text-caption text-base-content/70 pt-2">
+        Percentages are your expected score on a question of average difficulty, not how much of the
+        topic you know.
+      </p>
+    </details>
+  );
+}
+
 type Criterion = NonNullable<CheckResult["criteria"]>[number];
 
 const VERDICT = {
@@ -98,9 +171,14 @@ function Criteria({ criteria }: { criteria: Criterion[] }) {
             <Icon size={16} className={`mt-1 shrink-0 ${tone}`} aria-hidden />
             <div>
               <p className="text-body">
-                {c.criterion} <span className={`text-caption ${tone}`}>{label}</span>
+                <MathText>{c.criterion}</MathText>{" "}
+                <span className={`text-caption ${tone}`}>{label}</span>
               </p>
-              {c.note && <p className="text-caption text-base-content/70">{c.note}</p>}
+              {c.note && (
+                <p className="text-caption text-base-content/70">
+                  <MathText>{c.note}</MathText>
+                </p>
+              )}
             </div>
           </li>
         );
@@ -115,11 +193,19 @@ function headline(result: CheckResult): string {
   return result.correct ? "Marked correct" : "Marked — not quite yet";
 }
 
-export function CheckResultCard({ result }: { result: CheckResult }) {
+export function CheckResultCard({
+  result,
+  latest = false,
+}: {
+  result: CheckResult;
+  /** The newest result on the page, the only one whose offer is still worth answering. */
+  latest?: boolean;
+}) {
   const criteria = result.criteria ?? [];
   // Neither the learner's word nor a photo that hid something moved anything, so there is no
   // score and no movement to show (W8).
   const marked = !result.self_reported && result.recorded !== false;
+  const moved = marked && result.components.some((c) => c.status);
   return (
     <section
       aria-label="How your answer was graded"
@@ -144,42 +230,48 @@ export function CheckResultCard({ result }: { result: CheckResult }) {
       {criteria.length > 0 && <Criteria criteria={criteria} />}
 
       {marked && (
-        <ul className="flex flex-col gap-2">
+        <ul className="flex flex-col gap-3">
           {result.components.map((component) => (
             <li key={component.kc_id} className="flex flex-col gap-1">
-              <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                <span className="text-caption text-base-content/80">{component.kc_name}</span>
-                {component.score !== null && (
-                  <span className="text-caption text-base-content/70">
-                    {Math.round(component.score * 100)}% on this part
-                  </span>
-                )}
-                <Movement component={component} />
-                <span className="text-caption text-base-content/70">
-                  {masteryQualifier(component.uncertainty)}
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="text-body font-semibold">
+                  <MathText>{component.kc_name}</MathText>
                 </span>
+                <StandingLine component={component} />
               </div>
               {component.failure_kind && (
-                <p className="text-caption text-base-content/70 flex flex-wrap items-baseline gap-x-2">
-                  <span>
-                    {FAILURE_COPY[component.failure_kind] ?? "Worth another look"}
-                    {component.failure_detail ? ` — ${component.failure_detail}` : ""}
-                  </span>
-                  {component.recurrence !== null && <Recurrence times={component.recurrence} />}
-                </p>
+                <div className="text-caption text-base-content/70 flex flex-col gap-1">
+                  <p className="flex flex-wrap items-baseline gap-x-2">
+                    <span>{FAILURE_COPY[component.failure_kind] ?? "Worth another look"}</span>
+                    {component.recurrence !== null && <Recurrence times={component.recurrence} />}
+                  </p>
+                  {component.failure_detail && (
+                    <p>
+                      <MathText>{component.failure_detail}</MathText>
+                    </p>
+                  )}
+                </div>
               )}
             </li>
           ))}
         </ul>
       )}
-
-      <p className="text-caption text-base-content/70">
-        {result.self_reported
-          ? "Kept, and used to decide when this comes back. It doesn't count as shown."
-          : marked
-            ? "Percentages are your expected score on a question of average difficulty, not how much of the topic you know."
+      {moved && (
+        <FirstTimeNote what="map-change" where={result.item_id}>
+          Guru keeps a map of what it thinks you know, and only your answers change it. This is the
+          first change. You can see the whole map under Progress.
+        </FirstTimeNote>
+      )}
+      {marked ? (
+        <Numbers components={result.components} />
+      ) : (
+        <p className="text-caption text-base-content/70">
+          {result.self_reported
+            ? "Kept, and used to decide when this comes back. It doesn't count as shown."
             : "Nothing was counted either way. Add a photo of the same attempt that shows the rest."}
-      </p>
+        </p>
+      )}
+      {latest && result.probe && <ProbeOffer key={result.probe.offer_id} offer={result.probe} />}
     </section>
   );
 }

@@ -1,3 +1,4 @@
+import { MathText } from "../components/content/MathText";
 import { Link, useSearchParams } from "react-router-dom";
 import { Play, Plus } from "lucide-react";
 import {
@@ -131,7 +132,9 @@ function NextUp({ subjects }: { subjects: Subject[] }) {
     <div className="flex flex-col items-start gap-6">
       <p className="text-caption text-base-content/70">Next up in {subject.name}</p>
       <h2 className="text-display max-w-[18ch] break-words">
-        <span className="hl">{kc?.name ?? "…"}</span>
+        <span className="hl">
+          <MathText>{kc?.name ?? "…"}</MathText>
+        </span>
       </h2>
       <div className="flex flex-wrap items-center gap-4">
         <button
@@ -158,7 +161,9 @@ function ReviewCard({ review, index }: { review: ReviewItem; index: number }) {
       className="bg-base-100 border-base-300 shadow-sheet rounded-box border px-4 py-3"
       style={{ rotate: `${[-1.2, 0.8, -0.4][index % 3]}deg` }}
     >
-      <p className="text-body truncate font-semibold">{kc?.name ?? "…"}</p>
+      <p className="text-body truncate font-semibold">
+        <MathText>{kc?.name ?? "…"}</MathText>
+      </p>
       <p className="text-caption text-base-content/70">
         {review.kind === "retention_check"
           ? "Retention check"

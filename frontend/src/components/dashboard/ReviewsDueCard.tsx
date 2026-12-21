@@ -1,3 +1,4 @@
+import { MathText } from "../content/MathText";
 import { CalendarClock } from "lucide-react";
 import { useKC, useReviewsDue } from "../../api/hooks";
 import type { components } from "../../api/schema";
@@ -22,7 +23,9 @@ function ReviewRow({ review }: { review: ReviewItem }) {
   return (
     <div className="flex items-center justify-between rounded-field px-3 py-2">
       <div className="flex min-w-0 items-center gap-2">
-        <span className="text-body truncate">{kc?.name ?? "…"}</span>
+        <span className="text-body truncate">
+          <MathText>{kc?.name ?? "…"}</MathText>
+        </span>
         {label && <span className="badge badge-sm badge-primary badge-soft shrink-0">{label}</span>}
       </div>
       <span className="text-caption text-base-content/70 shrink-0">

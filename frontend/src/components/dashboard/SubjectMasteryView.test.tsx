@@ -13,6 +13,7 @@ const kc = (name: string, assessed: boolean) => ({
   uncertainty: 0.3,
   mastered: false,
   evidence: null,
+  status: assessed ? "in_progress" : "untested",
 });
 
 const mastery = vi.hoisted(() => ({ data: null as unknown }));
@@ -65,5 +66,23 @@ describe("mastery by topic", () => {
     renderView([topic("Foundations", [kc("Core vocabulary", false)])]);
     expect(screen.getByText("1 topic")).toBeInTheDocument();
     expect(screen.queryByText(/not assessed yet/)).toBeNull();
+  });
+
+  it("draws measured, guessed, unchecked and weak ideas differently, in words too", () => {
+    renderView([
+      topic("Foundations", [
+        { ...kc("Measured", true), status: "in_progress" },
+        { ...kc("Weak", true), status: "in_progress", ability: -0.5 },
+        { ...kc("Guessed", false), status: "inferred" },
+        { ...kc("Unseen", false), status: "untested" },
+      ]),
+    ]);
+    const node = (name: RegExp) => screen.getByRole("button", { name });
+    expect(node(/^Measured/)).toHaveTextContent("Getting there");
+    expect(node(/^Weak/)).toHaveTextContent("Needs work");
+    expect(node(/^Guessed/)).toHaveTextContent("?");
+    expect(node(/^Guessed/)).toHaveTextContent("Just a guess");
+    expect(node(/^Unseen/)).toHaveTextContent("Not checked yet");
+    expect(node(/^Unseen/)).not.toHaveTextContent("%");
   });
 });

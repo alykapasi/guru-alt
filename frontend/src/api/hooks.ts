@@ -425,6 +425,43 @@ export function useAnswerTestOut(subjectId: string) {
   });
 }
 
+/** Take or decline Guru's offer to check what may be behind a wrong answer (W3). */
+export function useDecideProbe(offerId: string) {
+  return useMutation({
+    mutationFn: async (decision: "accept" | "decline") => {
+      const { data, error } = await api.POST("/api/v1/probe-offers/{offer_id}", {
+        params: { path: { offer_id: offerId } },
+        body: { decision },
+      });
+      if (error) throw error;
+      return data;
+    },
+  });
+}
+
+/** Answer one question on its own, outside a lesson. Any subject's map and plan can move. */
+export function useAnswerItem() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (answer: {
+      itemId: string;
+      response: Record<string, unknown>;
+      attemptId: string;
+    }) => {
+      const { data, error } = await api.POST("/api/v1/items/{item_id}/answer", {
+        params: { path: { item_id: answer.itemId } },
+        body: { response: answer.response, attempt_id: answer.attemptId },
+      });
+      if (error) throw error;
+      return data;
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["mastery"] });
+      void queryClient.invalidateQueries({ queryKey: ["lesson-plan"] });
+    },
+  });
+}
+
 /** A learner's answer to an offered detour — take it or skip it (S11). A 409 means the detour
  * closed before the decision landed (the blocker resolved itself, say); there is nothing to
  * patch onto a plan that no longer has that offer. React Query does not refetch after a failed
