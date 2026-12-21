@@ -34,6 +34,11 @@ jobs:
       - name: Lint
         run: uv run poe lint
 
+      # Linux tells `lessonBlocks.ts` from `LessonBlocks.tsx`; macOS does not, and loaded the
+      # wrong one while this runner built the right one.
+      - name: Paths that clash on macOS
+        run: uv run poe path-case
+
   type-check:
     name: type-check
     runs-on: ubuntu-latest
