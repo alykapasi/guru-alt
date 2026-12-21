@@ -1,7 +1,7 @@
 """messages.blocks: a presented lesson read as idea / example / your-turn blocks
 
-Revision ID: 0080_message_blocks
-Revises: 0079_message_turn_id
+Revision ID: 0081_message_blocks
+Revises: 0080_w3_inferred_evidence
 Create Date: 2026-12-11 19:20:00
 
 """
@@ -13,8 +13,8 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
-revision: str = "0080_message_blocks"
-down_revision: str | Sequence[str] | None = "0079_message_turn_id"
+revision: str = "0081_message_blocks"
+down_revision: str | Sequence[str] | None = "0080_w3_inferred_evidence"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
