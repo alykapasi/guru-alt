@@ -32,11 +32,13 @@ from app.services import (
     spend_guard,
 )
 from app.services import auth as auth_svc
+from app.services import branches as branches_svc
 from app.services import checkpoints as checkpoints_svc
 from app.services import concept_links as concept_links_svc
 from app.services import memory as memory_svc
 from app.services import profile as profile_svc
 from app.services import retention as retention_svc
+from app.services import sourcing as sourcing_svc
 from app.services.ingestion import backlog
 from app.services.spend import STALE_PENDING, stale_pending
 from app.services.spend import window as spend_window
@@ -110,6 +112,30 @@ async def _judge_concept_links_task(learner_id: str) -> None:
                 await concept_links_svc.judge_pending(session, llm, uuid.UUID(learner_id))
             except CallRefused as exc:
                 logger.info("%s.deferred task=concept_links", exc.reason)
+
+
+async def _source_topic_task(topic_id: str) -> None:
+    """Search for one topic's sources (enqueued when it is mapped, W6)."""
+    llm = build_llm_client(get_settings())
+    async with SessionFactory() as session:
+        await sourcing_svc.source_topic(session, llm, uuid.UUID(topic_id))
+
+
+async def _map_next_branch_task(subject_id: str) -> None:
+    """Map a subject's next branch because its plan is running low (W6)."""
+    llm = build_llm_client(get_settings())
+    async with SessionFactory() as session:
+        try:
+            topic = await branches_svc.map_next(session, llm, uuid.UUID(subject_id))
+        except CallRefused as exc:
+            logger.info("%s.deferred task=map_next_branch", exc.reason)
+            return
+        if topic is not None:
+            await sourcing_svc.request(session, _enqueue_sourcing, topic.id)
+
+
+async def _enqueue_sourcing(topic_id: uuid.UUID) -> None:
+    await source_topic_task.kiq(str(topic_id))
 
 
 async def _enqueue_ingestion(source_id: uuid.UUID) -> None:
@@ -472,6 +498,8 @@ retag_source_task = broker.task(_retag_source_task)
 memory_write_back_task = broker.task(_memory_write_back_task)
 profile_refresh_task = broker.task(_profile_refresh_task)
 judge_concept_links_task = broker.task(_judge_concept_links_task)
+source_topic_task = broker.task(_source_topic_task)
+map_next_branch_task = broker.task(_map_next_branch_task)
 
 
 # Same reasoning as above for the event handlers: registered by plain call rather than the

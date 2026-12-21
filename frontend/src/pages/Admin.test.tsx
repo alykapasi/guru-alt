@@ -7,7 +7,7 @@ import { Admin } from "./Admin";
 /** The portal's job is to report numbers that are true, and both of the numbers it shows have
  * a way of being false that looks fine (P10).
  *
- * These stub `fetch` rather than the hooks, for the reason MaterialsStep's do: the interesting
+ * These stub `fetch` rather than the hooks, for the reason MaterialsOffer's do: the interesting
  * failures live in what the page does with a real response shape, and a stubbed hook would
  * happily agree with a page that never asked. */
 

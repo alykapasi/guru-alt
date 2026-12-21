@@ -40,6 +40,12 @@ SAFETY_MIN_CHECKS = 3
 SAFETY_MIN_DAYS = 7.0
 
 
+UNSOURCED_REASON = (
+    "You've answered well, but nothing backs this up yet except Guru's own knowledge. It can "
+    "count as mastered once a source is found or you add your own."
+)
+
+
 @dataclass(frozen=True)
 class MasteryPolicy:
     bar: float

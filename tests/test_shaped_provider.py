@@ -21,6 +21,7 @@ from app.learning import item_generation, transfer
 from app.learning.conversation_evidence import _SYSTEM_PROMPT as _INTENT_SYSTEM_PROMPT
 from app.learning.conversation_evidence import TurnIntent, parse_intent
 from app.learning.curriculum import CURRICULUM_SYSTEM_PROMPT, generate_curriculum
+from app.learning.curriculum_map import BRANCH_SYSTEM_PROMPT, OUTLINE_SYSTEM_PROMPT
 from app.learning.item_generation import (
     _FILL_BLANK_SYSTEM_PROMPT,
     _FLASHCARD_SYSTEM_PROMPT,
@@ -40,6 +41,8 @@ from app.llm.types import ChatMessage, ChatRole, ModelRole
 # Every system prompt this provider claims to recognise, beside the shape that must claim it.
 REAL_PROMPTS = [
     ("curriculum", CURRICULUM_SYSTEM_PROMPT),
+    ("outline", OUTLINE_SYSTEM_PROMPT),
+    ("branch", BRANCH_SYSTEM_PROMPT),
     ("objectives", _OBJECTIVE_SYSTEM_PROMPT),
     ("mcq item", _MCQ_SYSTEM_PROMPT),
     ("fill-blank item", _FILL_BLANK_SYSTEM_PROMPT),

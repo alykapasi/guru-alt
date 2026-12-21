@@ -62,12 +62,19 @@ def passage(i: int, hit: RetrievalHit) -> str:
     return f"[{i}] ({note}) {hit.text}" if note else f"[{i}] {hit.text}"
 
 
-def format_grounding(hits: Sequence[RetrievalHit], *, sources_only: bool) -> str:
+def format_grounding(
+    hits: Sequence[RetrievalHit], *, sources_only: bool, component: str | None = None
+) -> str:
     """The grounding section of a system prompt: the rule, then the passages fenced as data.
 
     Never empty for a scoped turn — "nothing matched" is something the tutor must be told, or
-    it answers from general knowledge without saying so.
+    it answers from general knowledge without saying so. ``component`` is what is known about
+    the component being taught (W6, ``services.sourcing.teaching_note``). With no passages it
+    replaces "their materials had nothing": a learner who never uploaded any should not be told
+    that in every lesson.
     """
+    if component and not hits:
+        return component
     rule = instruction(sources_only=sources_only, has_passages=bool(hits))
     if not hits:
         return rule
@@ -76,7 +83,8 @@ def format_grounding(hits: Sequence[RetrievalHit], *, sources_only: bool) -> str
     passages = "\n".join(passage(i, hit) for i, hit in enumerate(hits, start=1))
     # Fenced as data (S31): a passage is whatever someone uploaded, and an uploaded document
     # can contain a sentence addressed to the model.
-    return f"{rule}\n\n{as_untrusted('RETRIEVED PASSAGES', passages)}"
+    grounded = f"{rule}\n\n{as_untrusted('RETRIEVED PASSAGES', passages)}"
+    return f"{grounded}\n\n{component}" if component else grounded
 
 
 def policy_note(*, sources_only: bool) -> str:

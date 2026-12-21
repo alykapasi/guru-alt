@@ -12,7 +12,15 @@ from app.models.decision import DecisionCall
 from app.models.erasure import ErasureKind, PendingErasure
 from app.models.evaluation import EvalExample, IntentRecord
 from app.models.grading import GradingSnapshot
-from app.models.knowledge import KC, ConceptLink, ConceptLinkDecision, KCEdge, Subject, Topic
+from app.models.knowledge import (
+    KC,
+    ConceptLink,
+    ConceptLinkDecision,
+    KCEdge,
+    KCSource,
+    Subject,
+    Topic,
+)
 from app.models.learner import Learner
 from app.models.learning import LearnerKCState, LearningEvent
 from app.models.lesson_plan import LessonPlan
@@ -44,6 +52,7 @@ __all__ = [
     "ItemKC",
     "ItemOrigin",
     "KCEdge",
+    "KCSource",
     "LLMCall",
     "Learner",
     "LearnerKCState",

@@ -81,14 +81,17 @@ test("an ingested document can be built into a subject, and is filed under it", 
   await page.getByRole("button", { name: "Send" }).click();
   await page.getByRole("button", { name: "Looks good" }).click();
 
-  await page.getByRole("checkbox").first().check();
-  await page.getByRole("button", { name: "Next" }).click();
   await expect(page.getByRole("heading", { name: "Review your curriculum" })).toBeVisible();
   const subject = await page.getByPlaceholder("Subject name").inputValue();
+  // The files are an offer on the finished map (W6), and picking one keeps the map as it is.
+  await page.getByText("Want to limit this to your own material?").click();
+  await page.getByRole("checkbox").first().check();
 
   await page.getByRole("button", { name: "Next" }).click();
   await page.getByRole("button", { name: "Create subject" }).click();
   await expect(page).toHaveURL(/\/app\/lessons\?subject=[0-9a-f-]{36}/);
+  await page.getByText("Subject settings").click();
+  await expect(page.getByLabel(/Teach only from my sources/)).toBeChecked();
 
   // Committing a subject with material reassigns that material to it, so the document is no
   // longer loose in the library — it belongs to the thing it was used to build. Filtering to

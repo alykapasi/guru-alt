@@ -28,6 +28,7 @@ export interface KCProposal {
 export interface TopicProposal {
   name: string;
   description: string;
+  /** Empty for a branch that is not mapped yet (W6): it has a scope and no components. */
   kcs: KCProposal[];
 }
 
@@ -41,6 +42,8 @@ export interface CurriculumProposal {
    * be published, and the server reads that from this row rather than from anything we send.
    */
   proposal_id: string;
+  /** What the map leaves out, in one sentence; null when nothing was left out (W6). */
+  left_out?: string | null;
 }
 
 export interface GoalTurnBody {
@@ -55,6 +58,8 @@ export interface SubjectCommitPayload {
   subject_description: string | null;
   topics: TopicProposal[];
   source_ids: string[] | null;
+  /** Teach only from `source_ids`; the map is kept as it is (W6). */
+  sources_only?: boolean;
   /** From the generation that produced these topics — see `CurriculumProposal`. */
   proposal_id: string;
 }
@@ -197,21 +202,31 @@ export function useGoalRefinement(sessionId: string | undefined) {
 }
 
 /**
- * Mutation for generating a curriculum proposal from a committed goal and optional sources.
+ * Mutation for generating a curriculum proposal from a committed goal, or changing one.
  */
 export function useGenerateCurriculum() {
   return useMutation({
     mutationFn: async ({
       goal,
       sourceIds,
+      change,
+      proposalId,
     }: {
       goal: string;
       sourceIds: string[] | null;
+      /** What to do differently, in the learner's words, and the proposal it is about (W6). */
+      change?: string;
+      proposalId?: string;
     }): Promise<CurriculumProposal> => {
       const res = await apiFetch(`/api/v1/onboarding/curriculum`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ goal, source_ids: sourceIds }),
+        body: JSON.stringify({
+          goal,
+          source_ids: sourceIds,
+          change: change ?? null,
+          proposal_id: proposalId ?? null,
+        }),
       });
       if (!res.ok) {
         throw new Error(

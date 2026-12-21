@@ -35,7 +35,12 @@ from sqlalchemy import NullPool, select
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession, create_async_engine
 
 from app.agent import checkpointing
-from app.api.deps import get_concept_link_judge_enqueuer, get_engine
+from app.api.deps import (
+    get_branch_enqueuer,
+    get_concept_link_judge_enqueuer,
+    get_engine,
+    get_sourcing_enqueuer,
+)
 from app.core.config import get_settings
 from app.core.db import get_session
 from app.main import app
@@ -212,6 +217,8 @@ async def _app_client(db_session: AsyncSession, engine: AsyncEngine) -> AsyncIte
     # without this, an ordinary commit test would reach a real LLM client and its own DB
     # session. A test that cares overrides this dependency itself, same as retag/ingestion.
     app.dependency_overrides[get_concept_link_judge_enqueuer] = lambda: _no_judge
+    app.dependency_overrides[get_sourcing_enqueuer] = lambda: _no_judge
+    app.dependency_overrides[get_branch_enqueuer] = lambda: _no_judge
     transport = ASGITransport(app=app)
     try:
         async with AsyncClient(transport=transport, base_url="http://test") as client:

@@ -58,6 +58,11 @@ class CurriculumProposal(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     # The stakes level read from the goal (W5). Kept here for the same reason: the safety level
     # is a floor, so the browser does not get to drop it on the way to the commit.
     stakes: Mapped[str | None] = mapped_column(default=None)
+    # The goal it was made for, what the map leaves out, and its branches (W6): what a change
+    # the learner asks for is applied to, and what the subject carries on commit.
+    goal: Mapped[str | None] = mapped_column(Text, default=None)
+    left_out: Mapped[str | None] = mapped_column(Text, default=None)
+    outline: Mapped[list[dict[str, str]] | None] = mapped_column(JSONB, default=None)
 
 
 class Publication(UUIDPrimaryKeyMixin, TimestampMixin, Base):

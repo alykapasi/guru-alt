@@ -15,6 +15,7 @@ class ModelRole(StrEnum):
     GENIUS = "genius"  # hard reasoning, curriculum/graph synthesis
     VISION = "vision"  # image understanding / OCR — must map to a multimodal model
     EMBED = "embed"  # vectorization
+    SEARCH = "search"  # reads web results; absent from the map when search is off
 
 
 class ChatRole(StrEnum):
@@ -112,6 +113,8 @@ class Usage(BaseModel):
     # single end. Latency travels with tokens because it is the other half of what a call cost
     # and the pair is what separates a slow model from a slow product (S64).
     latency_ms: int | None = None
+    # Web searches made, which are charged per request on top of the tokens (W6).
+    searches: int = 0
     # Time from making a streamed call to its first content token (P10). ``None`` on a
     # non-streamed call, and on a streamed one that produced no text at all — a turn that only
     # called a tool has no first token, and 0 would claim it arrived instantly.
@@ -158,3 +161,23 @@ class ChatResponse(BaseModel):
     # so a caller could not tell a finished short answer from a severed one — it surfaced as a
     # parse failure, or as content that silently ended early.
     truncated: bool = False
+
+
+class WebResult(BaseModel):
+    """One page a web search returned: where it is and the text the search engine quoted."""
+
+    url: str
+    title: str
+    excerpt: str
+
+
+class SearchResponse(BaseModel):
+    """What the model made of a web search, and the pages the provider says it was given.
+
+    ``results`` comes from the provider, never from the model's text, so a link the model made
+    up is not among them.
+    """
+
+    content: str
+    results: list[WebResult]
+    usage: Usage

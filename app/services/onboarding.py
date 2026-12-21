@@ -5,7 +5,8 @@ no Conversation created, in-memory checkpointer holds state for the negotiation'
 """
 
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
+from dataclasses import dataclass
 
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,7 +17,14 @@ from app.agent.refinement import (
     build_refinement_graph,
     refinement_config,
 )
-from app.learning.curriculum import CurriculumProposal, generate_curriculum
+from app.learning import prerequisites
+from app.learning.curriculum import (
+    CurriculumProposal,
+    KCProposal,
+    TopicProposal,
+    generate_curriculum,
+)
+from app.learning.curriculum_map import Branch, Outline, expand_branch, outline_goal
 from app.llm.attribution import metered
 from app.llm.meter import CallRefused
 from app.llm.registry import LLMClient
@@ -133,6 +141,20 @@ async def run_goal_refinement_turn(
     )
 
 
+@dataclass(frozen=True)
+class Proposed:
+    """A curriculum, and what the server records about how it was made."""
+
+    curriculum: CurriculumProposal
+    grounded: bool
+    """Source text actually reached the model. Reported rather than inferred by the caller,
+    because this is the only place that knows (S25b D4). Asking for sources that retrieved
+    nothing is not grounding, and flagging it would make an honest subject unpublishable."""
+    goal: str
+    outline: Outline | None = None
+    """The coarse map, when the goal was too broad for one pass (W6)."""
+
+
 @metered("curriculum", learner="learner_id")
 async def generate_curriculum_for_onboarding(
     session: AsyncSession,
@@ -140,29 +162,18 @@ async def generate_curriculum_for_onboarding(
     goal: str,
     source_ids: list[uuid.UUID] | None,
     learner_id: uuid.UUID,
-) -> tuple[CurriculumProposal | None, bool]:
-    """Fetch excerpts from selected sources and generate curriculum.
+    change: str | None = None,
+    previous: Sequence[Branch] = (),
+) -> Proposed | None:
+    """A curriculum for ``goal`` in at most two model calls, or ``None`` when neither gave one.
 
-    Args:
-        session: Database session
-        llm: LLM client
-        goal: Refined goal string
-        source_ids: List of source UUIDs to ground curriculum in, or None
-        learner_id: The learner for scoping retrieval
-
-    Returns:
-        ``(proposal, grounded_in_sources)``. The proposal is None if generation fails; the
-        call is recorded either way, because a generation that produced unparseable output
-        still cost what it cost.
-
-        ``grounded_in_sources`` is whether source text actually reached the model, and it is
-        returned rather than inferred by the caller because this is the only place that knows
-        (S25b D4). Passing ``source_ids`` that retrieved nothing is *not* grounding: no excerpt
-        went into the curriculum, and flagging it would make an honest subject unpublishable.
+    A broad goal becomes a map of branches with only the first one filled in (W6). A narrow one
+    is designed in one pass, as is one built from the learner's own files, which bound it
+    already. ``change`` is what the learner asked to be different, in their words, and
+    ``previous`` the branches it applies to.
     """
     materials = None
     if source_ids:
-        # Fetch excerpts from selected sources to ground curriculum
         excerpts = []
         for source_id in source_ids:
             hits = await retrieval.retrieve(
@@ -172,11 +183,51 @@ async def generate_curriculum_for_onboarding(
                 scope=SourceScope(learner_id=learner_id, source_ids=(source_id,)),
                 limit=3,
             )
-            for hit in hits:
-                excerpts.append(hit.text)
-        if excerpts:
-            materials = excerpts[:10]  # Cap total excerpts
+            excerpts.extend(hit.text for hit in hits)
+        materials = excerpts[:10] or None
 
-    grounded = materials is not None
-    proposal, _usage = await generate_curriculum(llm, goal, materials)
-    return proposal, grounded
+    outline = None
+    if materials is None:
+        outline = await outline_goal(llm, goal, previous=previous, change=change)
+    if outline is not None and outline.broad:
+        curriculum = await _mapped(llm, goal, outline)
+        return Proposed(curriculum, False, goal, outline) if curriculum else None
+    asked = f"{goal}\n\nThe learner also asked: {change}" if change else goal
+    curriculum, _usage = await generate_curriculum(llm, asked, materials)
+    return Proposed(curriculum, materials is not None, goal) if curriculum else None
+
+
+async def _mapped(llm: LLMClient, goal: str, outline: Outline) -> CurriculumProposal | None:
+    """The coarse map as a proposal: every branch a topic, the starting one with components."""
+    start = outline.branches[outline.start]
+    kcs = await expand_branch(
+        llm, goal=goal, branches=outline.branches, branch=start, left_out=outline.left_out
+    )
+    if kcs is None:
+        return None
+    keys = [f"b{outline.start}k{i}" for i in range(len(kcs))]
+    index, _ = prerequisites.index_by_name([(k, kc.name) for k, kc in zip(keys, kcs, strict=True)])
+    edges = [
+        (prereq, key)
+        for key, kc in zip(keys, kcs, strict=True)
+        for prereq in prerequisites.resolve(key, kc.requires, index)[0]
+    ]
+    kept, _dropped = prerequisites.acyclic(edges)
+    filled = tuple(
+        KCProposal(
+            name=kc.name,
+            description=kc.description,
+            key=key,
+            requires=tuple(prereq for prereq, dependent in kept if dependent == key),
+        )
+        for key, kc in zip(keys, kcs, strict=True)
+    )
+    return CurriculumProposal(
+        subject_name=outline.subject_name,
+        subject_description=outline.subject_description,
+        topics=tuple(
+            TopicProposal(b.name, b.scope, filled if i == outline.start else ())
+            for i, b in enumerate(outline.branches)
+        ),
+        stakes=outline.stakes,
+    )

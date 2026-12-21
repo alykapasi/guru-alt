@@ -2231,6 +2231,26 @@ export interface paths {
         patch: operations["set_lesson_plan_guidance_api_v1_subjects__subject_id__lesson_plan_guidance_patch"];
         trace?: never;
     };
+    "/api/v1/subjects/{subject_id}/map": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Subject Map
+         * @description Every branch, mapped or not, and what stands behind each component.
+         */
+        get: operations["subject_map_api_v1_subjects__subject_id__map_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/subjects/{subject_id}/mastery": {
         parameters: {
             query?: never;
@@ -2413,6 +2433,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/topics/{topic_id}/expand": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Expand Topic
+         * @description Map one branch and start looking for its sources. Asking again changes nothing.
+         */
+        post: operations["expand_topic_api_v1_topics__topic_id__expand_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/topics/{topic_id}/kcs": {
         parameters: {
             query?: never;
@@ -2528,6 +2568,26 @@ export interface paths {
         put?: never;
         /** Restore Revision */
         post: operations["restore_revision_api_v1_topics__topic_id__note_revisions__ordinal__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/topics/{topic_id}/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Search Topic Sources
+         * @description Look for sources again, for instance after changing how far to search.
+         */
+        post: operations["search_topic_sources_api_v1_topics__topic_id__sources_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3065,13 +3125,19 @@ export interface components {
         Coverage: "cited" | "retrieved_not_cited" | "none";
         /** CurriculumRequest */
         CurriculumRequest: {
+            /** Change */
+            change?: string | null;
             /** Goal */
             goal: string;
+            /** Proposal Id */
+            proposal_id?: string | null;
             /** Source Ids */
             source_ids?: string[] | null;
         };
         /** CurriculumResponse */
         CurriculumResponse: {
+            /** Left Out */
+            left_out?: string | null;
             /**
              * Proposal Id
              * Format: uuid
@@ -3465,6 +3531,24 @@ export interface components {
             score: number;
             test_out?: components["schemas"]["TestOutRead"] | null;
         };
+        /**
+         * Grounding
+         * @enum {string}
+         */
+        Grounding: "sourced" | "partly_sourced" | "model_only";
+        /**
+         * GroundingRead
+         * @description What stands behind a component (W6), for the learner asking.
+         */
+        GroundingRead: {
+            /** Contested */
+            contested: string | null;
+            /** Sources */
+            sources: components["schemas"]["KCSourceRead"][];
+            state: components["schemas"]["Grounding"];
+            /** Uploads */
+            uploads: number;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -3720,11 +3804,12 @@ export interface components {
         };
         /**
          * KCDetail
-         * @description A KC plus its inbound prerequisite edges.
+         * @description A KC plus its inbound prerequisite edges and what stands behind it.
          */
         KCDetail: {
             /** Description */
             description: string | null;
+            grounding?: components["schemas"]["GroundingRead"] | null;
             /**
              * Id
              * Format: uuid
@@ -3844,6 +3929,19 @@ export interface components {
              * Format: uuid
              */
             topic_id: string;
+        };
+        /**
+         * KCSourceRead
+         * @description A page found for a component (W6).
+         */
+        KCSourceRead: {
+            /** Site */
+            site: string;
+            tier: components["schemas"]["SourceTier"];
+            /** Title */
+            title: string;
+            /** Url */
+            url: string;
         };
         /**
          * KCStatus
@@ -4117,6 +4215,39 @@ export interface components {
             subject_id: string;
             /** Subject Name */
             subject_name: string;
+        };
+        /** MapKCRead */
+        MapKCRead: {
+            /** Description */
+            description: string | null;
+            grounding: components["schemas"]["GroundingRead"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /**
+         * MapTopicRead
+         * @description One branch. Not ``mapped`` means it has a scope and no components yet.
+         */
+        MapTopicRead: {
+            /** Description */
+            description: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Kcs */
+            kcs: components["schemas"]["MapKCRead"][];
+            /** Mapped */
+            mapped: boolean;
+            /** Name */
+            name: string;
+            sourcing: components["schemas"]["SearchState"] | null;
         };
         /**
          * MemoryCorrection
@@ -4790,6 +4921,12 @@ export interface components {
             value: number;
         };
         /**
+         * SearchState
+         * @description Where the search for a topic's sources got to.
+         * @enum {string}
+         */
+        SearchState: "pending" | "done" | "failed" | "off";
+        /**
          * SessionListRead
          * @description Every live session for the current learner.
          */
@@ -4899,6 +5036,12 @@ export interface components {
             /** Sources Only */
             sources_only?: boolean | null;
         };
+        /**
+         * SourceTier
+         * @description How reliable the site a page came from is, most reliable first.
+         * @enum {string}
+         */
+        SourceTier: "reference" | "trusted" | "wide";
         /**
          * SpendBucket
          * @description Spend and timing attributed to one role or one model.
@@ -5034,6 +5177,11 @@ export interface components {
             proposal_id: string;
             /** Source Ids */
             source_ids?: string[] | null;
+            /**
+             * Sources Only
+             * @default false
+             */
+            sources_only: boolean;
             /** Subject Description */
             subject_description?: string | null;
             /** Subject Name */
@@ -5051,6 +5199,22 @@ export interface components {
             name: string;
             /** Slug */
             slug: string;
+        };
+        /** SubjectMapRead */
+        SubjectMapRead: {
+            /** Editable */
+            editable: boolean;
+            /** Grounding Tracked */
+            grounding_tracked: boolean;
+            /** Left Out */
+            left_out: string | null;
+            /**
+             * Subject Id
+             * Format: uuid
+             */
+            subject_id: string;
+            /** Topics */
+            topics: components["schemas"]["MapTopicRead"][];
         };
         /** SubjectMasteryRead */
         SubjectMasteryRead: {
@@ -5098,6 +5262,8 @@ export interface components {
              * @default false
              */
             include_untagged_sources: boolean;
+            /** Left Out */
+            left_out?: string | null;
             /** Name */
             name: string;
             /** Owner Learner Id */
@@ -8756,6 +8922,37 @@ export interface operations {
             };
         };
     };
+    subject_map_api_v1_subjects__subject_id__map_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                subject_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubjectMapRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_subject_mastery_api_v1_subjects__subject_id__mastery_get: {
         parameters: {
             query?: never;
@@ -9148,6 +9345,37 @@ export interface operations {
             };
         };
     };
+    expand_topic_api_v1_topics__topic_id__expand_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                topic_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubjectMapRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_kcs_api_v1_topics__topic_id__kcs_get: {
         parameters: {
             query?: never;
@@ -9432,6 +9660,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NoteRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    search_topic_sources_api_v1_topics__topic_id__sources_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                topic_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubjectMapRead"];
                 };
             };
             /** @description Validation Error */

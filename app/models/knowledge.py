@@ -16,6 +16,7 @@ from sqlalchemy import (
     UniqueConstraint,
     false,
     text,
+    true,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -82,6 +83,14 @@ class Subject(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     # from the learner's goal, or NULL for the default. A learner's own choice is a
     # ``learner_preferences`` row; "safety" here is a floor that choice cannot go below.
     stakes: Mapped[str | None] = mapped_column(default=None)
+    # Whether a component with nothing behind it but the model's own knowledge is held to that
+    # (W6): its answers count for less and it cannot be called mastered. False on every subject
+    # made before W6, which keep the rule they had.
+    grounding_tracked: Mapped[bool] = mapped_column(server_default=false(), default=False)
+    # What the learner set out to learn, and what the map deliberately leaves out. Read when a
+    # branch is expanded, so its components fit the scope that was agreed.
+    goal: Mapped[str | None] = mapped_column(Text, default=None)
+    left_out: Mapped[str | None] = mapped_column(Text, default=None)
     # Set on a *published copy*, naming the decision that created it. NULL on everything else,
     # including the author's original, which is not itself published.
     #
@@ -123,6 +132,16 @@ class Topic(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     slug: Mapped[str]
     name: Mapped[str]
     description: Mapped[str | None] = mapped_column(default=None)
+    # False for a branch of a coarse map (W6): it has a name and a one-line scope, and gets its
+    # components when the learner enters it or the plan runs low.
+    mapped: Mapped[bool] = mapped_column(server_default=true(), default=True)
+    # Where the background search for this topic's sources got to: "pending", "done", "failed",
+    # "off" (search is not configured), or NULL when none was ever asked for.
+    sourcing: Mapped[str | None] = mapped_column(default=None)
+    # Where it comes in the map, and so which branch is mapped next. NULL on older topics.
+    position: Mapped[int | None] = mapped_column(default=None)
+    # Claimed by whoever is mapping it now, so two requests do not both pay for the model call.
+    expanding_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
 
     subject: Mapped["Subject"] = relationship(back_populates="topics")
     kcs: Mapped[list["KC"]] = relationship(back_populates="topic", cascade="all, delete-orphan")
@@ -173,7 +192,29 @@ class KC(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         ForeignKey("concepts.id", ondelete="SET NULL"), default=None, index=True
     )
 
+    # What good sources disagree about here, naming the positions (W6). NULL when nothing found
+    # so far is in dispute.
+    contested: Mapped[str | None] = mapped_column(Text, default=None)
+
     topic: Mapped["Topic"] = relationship(back_populates="kcs")
+
+
+class KCSource(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """One page a web search found for a component (W6): a link and an excerpt, never the page.
+
+    Not a ``Source``. That is the learner's own material: it is retrieved from, and it stops a
+    subject from ever being published. A public page does neither.
+    """
+
+    __tablename__ = "kc_sources"
+    __table_args__ = (UniqueConstraint("kc_id", "url"),)
+
+    kc_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("kcs.id", ondelete="CASCADE"), index=True)
+    url: Mapped[str] = mapped_column(Text)
+    title: Mapped[str] = mapped_column(Text)
+    site: Mapped[str]
+    tier: Mapped[str]  # a ``app.learning.sourcing.SourceTier`` value
+    excerpt: Mapped[str] = mapped_column(Text)
 
 
 class KCEdge(UUIDPrimaryKeyMixin, TimestampMixin, Base):

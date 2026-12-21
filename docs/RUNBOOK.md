@@ -1174,3 +1174,27 @@ delete its area files under `tests/eval/datasets/private/` or export again.
 
 `uv run poe extraction-report --fixtures <dir>` measures a folder of `.txt`/`.md` files the way
 it measures the corpus; real-document fixtures (equations, tables, code) belong to S27.
+
+## 23. Searching for a component's sources (W6)
+
+Off until a model is named for it:
+
+```bash
+GURU_MODEL_SEARCH=openrouter:anthropic/claude-haiku-4.5   # needs GURU_OPENROUTER_API_KEY
+```
+
+Only OpenRouter can serve it; the app refuses to start on any other provider. One search runs in
+the worker for each branch when it is mapped, and again when the learner presses *Search again*
+on the subject page. A search costs $0.007 plus tokens, is recorded in `llm_calls` under the
+`search` role, and counts against the learner's daily cap. It sends the subject, topic and
+component names, never the goal, the learner's answers or their files.
+
+- **`topics.sourcing`** says where a search got to: `pending`, `done`, `failed` or `off` (no
+  model named). `failed` is not retried by itself; the learner can search again.
+- **Which sites count** is `REFERENCE_SITES` and `TRUSTED_SITES` in `app/learning/sourcing.py`.
+  A site on neither list is the wider web, unless its domain is academic or governmental.
+- **With search off**, components in new subjects stay *model knowledge only* until the learner
+  adds material about them, so they are taught but never called mastered.
+- **OpenRouter marks the `web` plugin used here as deprecated** in favour of a tool the model
+  calls when it likes. We keep the plugin because it makes exactly one search per request. If
+  OpenRouter removes it, `OpenAICompatProvider.search` is the only place to change.

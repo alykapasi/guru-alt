@@ -252,6 +252,11 @@ class Settings(BaseSettings):
     model_vision: str = "ollama:llama3.2-vision"
     model_embed: str = "ollama:nomic-embed-text"
 
+    # Web search for a component's sources (W6, V22): "openrouter:<model>", or empty for off. It
+    # is paid per search and sends topic and component names out, so nothing turns it on by
+    # default. Only the background sourcing job uses it.
+    model_search: str = ""
+
     # Embedding vector dimension — must match the EMBED model's output (nomic = 768) and
     # the pgvector column. Changing the EMBED model's dim is a schema migration.
     embed_dim: int = 768

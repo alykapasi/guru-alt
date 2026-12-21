@@ -28,6 +28,7 @@ from sqlalchemy.orm import aliased
 
 from app.core.config import Settings, get_settings
 from app.core.db import engine_of
+from app.learning import mastery
 from app.llm import LLMClient
 from app.models.erasure import ErasureKind
 from app.models.source import Chunk, Source, SourceKind, SourceStage, SourceStatus, StagedChunk
@@ -781,6 +782,10 @@ async def _tag_stage(
         async with asyncio.timeout(settings.ingest_job_timeout_seconds):
             await pipeline.retag_source(session, llm, source, settings=settings)
         source.stage = None
+        if source.subject_id is not None:
+            # A component held back for want of a source may have just been given one (W6).
+            kcs = await knowledge.list_kcs_for_subject(session, source.subject_id)
+            await mastery.rejudge(session, source.learner_id, [kc.id for kc in kcs])
     except Exception:
         await session.rollback()
         refreshed = await session.get(Source, source_id, populate_existing=True)

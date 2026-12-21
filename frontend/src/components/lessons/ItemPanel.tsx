@@ -3,6 +3,7 @@ import { CircleCheck, RotateCcw, Sprout } from "lucide-react";
 import { useCreateConversation, useKC, useLessonPlan } from "../../api/hooks";
 import { RichText } from "../content/RichText";
 import { FlashcardPanel } from "./FlashcardPanel";
+import { GroundingNote } from "./GroundingNote";
 import type { ItemEvent } from "../../api/sse";
 
 // The workflow's "mastered" detail means this one item was graded correct, ending the round
@@ -102,6 +103,7 @@ export function ItemPanel({
               ) : (
                 <RichText content={item.stem} />
               )}
+              {kc?.grounding && <GroundingNote grounding={kc.grounding} />}
             </div>
           )}
         </section>

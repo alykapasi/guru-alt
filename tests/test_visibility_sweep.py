@@ -271,6 +271,38 @@ CASES: list[Case] = [
     ),
     Case(
         "GET",
+        "/api/v1/subjects/{subject_id}/map",
+        "subject_id",
+        ("subject",),
+        lambda c, t, o: c.get(f"{API}/subjects/{t.subject}/map"),
+    ),
+    Case(
+        "POST",
+        "/api/v1/topics/{topic_id}/expand",
+        "topic_id",
+        ("topic",),
+        lambda c, t, o: c.post(f"{API}/topics/{t.topic}/expand"),
+    ),
+    Case(
+        "POST",
+        "/api/v1/topics/{topic_id}/sources",
+        "topic_id",
+        ("topic",),
+        lambda c, t, o: c.post(f"{API}/topics/{t.topic}/sources"),
+    ),
+    Case(
+        "POST",
+        "/api/v1/onboarding/curriculum",
+        "proposal_id",
+        ("proposal",),
+        # The proposal a change is about: another learner's must read as no such thing.
+        lambda c, t, o: c.post(
+            f"{API}/onboarding/curriculum",
+            json={"goal": "Learn tones", "change": "Less", "proposal_id": str(t.proposal)},
+        ),
+    ),
+    Case(
+        "GET",
         "/api/v1/subjects/{subject_id}/coverage",
         "subject_id",
         ("subject",),

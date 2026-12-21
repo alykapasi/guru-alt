@@ -6,6 +6,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.learning.mastery_policy import Stakes
+from app.learning.sourcing import Grounding, SearchState, SourceTier
 
 Slug = Field(min_length=1, max_length=128, pattern=r"^[a-z0-9][a-z0-9-]*$")
 
@@ -36,6 +37,8 @@ class SubjectRead(BaseModel):
     # The owner's source switches (S26); curated subjects always carry the defaults.
     include_untagged_sources: bool = False
     sources_only: bool = False
+    # What the map deliberately leaves out (W6), in one sentence.
+    left_out: str | None = None
 
 
 class StakesRead(BaseModel):
@@ -109,7 +112,58 @@ class PrerequisiteRead(BaseModel):
     weight: float
 
 
+class KCSourceRead(BaseModel):
+    """A page found for a component (W6)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    url: str
+    title: str
+    site: str
+    tier: SourceTier
+
+
+class GroundingRead(BaseModel):
+    """What stands behind a component (W6), for the learner asking."""
+
+    state: Grounding
+    sources: list[KCSourceRead]
+    # Passages of the learner's own material about it.
+    uploads: int
+    # What good sources disagree about here, naming the positions.
+    contested: str | None
+
+
 class KCDetail(KCRead):
-    """A KC plus its inbound prerequisite edges."""
+    """A KC plus its inbound prerequisite edges and what stands behind it."""
 
     prerequisites: list[PrerequisiteRead] = []
+    grounding: GroundingRead | None = None
+
+
+class MapKCRead(BaseModel):
+    id: uuid.UUID
+    name: str
+    description: str | None
+    grounding: GroundingRead
+
+
+class MapTopicRead(BaseModel):
+    """One branch. Not ``mapped`` means it has a scope and no components yet."""
+
+    id: uuid.UUID
+    name: str
+    description: str | None
+    mapped: bool
+    # The search for its sources: null when none was asked for, "off" when search is not set up.
+    sourcing: SearchState | None
+    kcs: list[MapKCRead]
+
+
+class SubjectMapRead(BaseModel):
+    subject_id: uuid.UUID
+    left_out: str | None
+    # Whether a component with no source is kept from being called mastered here.
+    grounding_tracked: bool
+    editable: bool
+    topics: list[MapTopicRead]

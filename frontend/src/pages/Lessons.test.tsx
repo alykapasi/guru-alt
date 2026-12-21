@@ -30,6 +30,8 @@ function renderPage(subjects: unknown[], plan: unknown = [], search = "") {
       const url = input instanceof Request ? input.url : String(input);
       if (url.includes("/lesson-plan"))
         return Promise.resolve(json(typeof plan === "function" ? plan(url) : plan));
+      if (url.includes("/map"))
+        return Promise.resolve(json({ left_out: null, grounding_tracked: false, topics: [] }));
       if (url.includes("/mastery"))
         return Promise.resolve(json({ assessed_kcs: 0, total_kcs: 1, topics: [] }));
       if (url.includes("/kcs/"))

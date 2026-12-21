@@ -11,7 +11,9 @@ An attempt becomes an outcome in 0..1 and a weight, and the weight is a product 
 * **delay**: a longer gap since the last exposure counts more, full from ``probe_days``.
 * **transfer**: a setting the component was never practised in can count more.
 * **grader**: scaled by how far the grader agrees with labels on that item type. 1.0 until
-  that has been measured: no agreement data exists yet.
+  that has been measured: no agreement data exists yet. Halved again when nothing but the
+  model's own knowledge stands behind the component (W6): it wrote the question and the
+  answer it is marking against.
 * **independence**: a repeat of one item can be discounted flatly, and ``cap_factor`` caps the
   total weight one component can take in one sitting, so cramming cannot buy confidence.
 
@@ -88,6 +90,8 @@ class Rules:
     new_setting_weight: float = 1.0
     grader_reliability: Mapping[str, float] = field(default_factory=dict)
     """Per item type, the grader's measured agreement. Missing types count 1.0."""
+    unsourced_weight: float = 1.0
+    """What the grader factor is scaled by when the component has no source at all (W6)."""
     session_cap: float | None = None
     """The most weight one component can take in one sitting. None is uncapped."""
 
@@ -100,6 +104,7 @@ class Rules:
             self.repeat_weight,
             self.recognition_weight,
             self.new_setting_weight,
+            self.unsourced_weight,
             *self.grader_reliability.values(),
         )
         if any(w <= 0.0 for w in weights) or self.taught_first_scaffolds < 0.0:
@@ -108,7 +113,10 @@ class Rules:
             raise ValueError("session_cap must not be negative")
 
 
-TRACER = Rules()
+UNSOURCED_WEIGHT = 0.5
+"""How much an answer counts on a component only the model vouches for (W6). Uncalibrated."""
+
+TRACER = Rules(unsourced_weight=UNSOURCED_WEIGHT)
 """The mastery tracer: hints and repeats in the sitting each add a scaffold. A worked example
 first costs nothing here, as before W2: guided practice always teaches first, and its answers
 count as evidence (S11). Ship-safe, untuned."""
@@ -152,6 +160,7 @@ def weigh(
     gap_days: float | None = None,
     probe_days: float | None = None,
     new_setting: bool | None = None,
+    unsourced: bool = False,
 ) -> Weight:
     """How much one attempt counts under ``rules``, in (0, ∞), and why.
 
@@ -169,7 +178,8 @@ def weigh(
         "assistance": 1.0 / (1.0 + scaffolds),
         "delay": _delay(rules, gap_days, probe_days),
         "transfer": rules.new_setting_weight if new_setting else 1.0,
-        "grader": rules.grader_reliability.get(item_type, 1.0) if item_type else 1.0,
+        "grader": (rules.grader_reliability.get(item_type, 1.0) if item_type else 1.0)
+        * (rules.unsourced_weight if unsourced else 1.0),
         "independence": (
             rules.repeat_weight if repeats and not rules.repeats_are_scaffolds else 1.0
         ),

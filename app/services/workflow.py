@@ -40,6 +40,7 @@ from app.services.assessment import item_to_read
 from app.services.grounding import format_grounding
 from app.services.reply_format import with_reply_format
 from app.services.session_runner import short_answer_item_for_kc, transfer_item_for_kc
+from app.services.sourcing import teaching_note
 from app.services.turn_common import (
     TurnEvent,
     add_message,
@@ -266,7 +267,10 @@ async def run_workflow_turn(
             hits = await retrieve(
                 session, llm, step.kc_name, scope=scope, limit=get_settings().chat_grounding_limit
             )
-            grounding = format_grounding(hits, sources_only=scope.sources_only)
+            note = await teaching_note(
+                session, learner_id, step.kc_id, sources_only=scope.sources_only
+            )
+            grounding = format_grounding(hits, sources_only=scope.sources_only, component=note)
             grounding_count = len(hits)
         # A provisional component (S24) is confirmed, not taught: asking first is the "short
         # confirmation" V04 calls for, and an answer given without a worked example is exactly

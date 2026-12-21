@@ -37,6 +37,7 @@ async def test_nothing_set_resolves_to_the_defaults(db_session: AsyncSession) ->
         "hints": ("auto", "default"),
         "pace": ("auto", "default"),
         "auto_probe": ("off", "default"),
+        "search_depth": ("trusted", "default"),
     }
 
 
