@@ -228,6 +228,12 @@ See MASTERPLAN §7 for the full decision table + rationale. The load-bearing one
   (`app/learning/math_text.py`); replies are capped at 150 words of plain prose and split by the
   client. The four ways into a chat are `ChatTurnRequest.door`; only `quiz` and `teach_back` are
   graded. [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md) is the owner's five-minute check.
+- **The web and the notes rest on stored answers** (W10, V26) — `app/learning/understanding.py`
+  alone decides untested / weak / shaky / solid and measured / inferred; a guess is never solid, and
+  the client only names what it is given. `app/services/understanding.py` explains a node without a
+  model call. Mistake and explanation atoms in a note are written by code
+  (`app/learning/note_evidence.py`), never by a model; the `full` view may not lose a covered atom,
+  and `focus` never shortens the learner's own edits.
 - **Accessible at phone width** (S53) — one breakpoint (`WIDE_QUERY`, 1024 px); below it side
   panels are native modal sheets (`SidePanel`), so focus, Escape and the backdrop come from the
   browser. Every screen a journey reaches is scanned by axe, and serious or critical violations
