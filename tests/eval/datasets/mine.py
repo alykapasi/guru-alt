@@ -145,7 +145,13 @@ def _seed_of(event: LearningEvent) -> Seed | None:
 
 
 def _step_of(event: LearningEvent) -> Step | None:
-    score = _float_or_none(event.payload, "score")
+    # The score the update actually used: since event schema 6 a recognition answer's guess
+    # floor can make it differ from the graded score (W2). Older rows have only the score.
+    used = event.payload.get("evidence")
+    if isinstance(used, dict) and "outcome" in used:
+        score = _float_or_none(used, "outcome")
+    else:
+        score = _float_or_none(event.payload, "score")
     difficulty = _float_or_none(event.payload, "difficulty")
     if score is None or difficulty is None or not 0.0 <= score <= 1.0:
         log.warning("mine.skip_malformed_observation", event_id=str(event.id))

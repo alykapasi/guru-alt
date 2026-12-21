@@ -77,8 +77,10 @@ def practice_target(estimate: Estimate) -> float:
 async def practice_target_for_kc(
     session: AsyncSession, *, learner_id: uuid.UUID, kc_id: uuid.UUID
 ) -> float:
-    """``practice_target`` for one KC, reading the learner's current estimate."""
-    return practice_target(await mastery.estimate_kc(session, learner_id, kc_id))
+    """``practice_target`` for one KC, reading the learner's combined estimate: what answers
+    on the components that depend on it suggest is the best guess at where to start (W3)."""
+    standings = await mastery.kc_standings(session, learner_id, [kc_id])
+    return practice_target(standings[kc_id].combined)
 
 
 async def item_for_kc(

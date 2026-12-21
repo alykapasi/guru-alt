@@ -3616,11 +3616,20 @@ export interface components {
             ability: number;
             /** Assessed */
             assessed: boolean;
+            /** Combined Ability */
+            combined_ability?: number | null;
+            /** Combined Uncertainty */
+            combined_uncertainty?: number | null;
             /**
              * Distinct Items
              * @default 0
              */
             distinct_items: number;
+            /**
+             * Inferred Weight
+             * @default 0
+             */
+            inferred_weight: number;
             /**
              * Kc Id
              * Format: uuid
@@ -3640,6 +3649,8 @@ export interface components {
              * @default 0
              */
             self_reported_attempts: number;
+            /** @default untested */
+            status: components["schemas"]["KCStatus"];
             /** Transfer Setting */
             transfer_setting?: string | null;
             /**
@@ -3674,6 +3685,13 @@ export interface components {
              */
             topic_id: string;
         };
+        /**
+         * KCStatus
+         * @description What we know about one component. ``untested`` and ``in_progress`` are different
+         *     states, not a low number and a slightly higher one.
+         * @enum {string}
+         */
+        KCStatus: "untested" | "inferred" | "in_progress" | "mastered";
         /**
          * Latency
          * @description One timing's percentiles, and how many calls they were computed over.
@@ -4761,8 +4779,20 @@ export interface components {
             ability: number;
             /** Assessed Kcs */
             assessed_kcs: number;
+            /**
+             * Coverage
+             * @default 0
+             */
+            coverage: number;
             /** Mastered */
             mastered: boolean;
+            /**
+             * Status Counts
+             * @default {}
+             */
+            status_counts: {
+                [key: string]: number;
+            };
             /**
              * Subject Id
              * Format: uuid
@@ -4855,10 +4885,22 @@ export interface components {
             ability: number;
             /** Assessed Kcs */
             assessed_kcs: number;
+            /**
+             * Coverage
+             * @default 0
+             */
+            coverage: number;
             /** Kcs */
             kcs: components["schemas"]["KCMasteryRead"][];
             /** Mastered */
             mastered: boolean;
+            /**
+             * Status Counts
+             * @default {}
+             */
+            status_counts: {
+                [key: string]: number;
+            };
             /**
              * Topic Id
              * Format: uuid

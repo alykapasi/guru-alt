@@ -1,6 +1,7 @@
 """Lesson plan: pure graph/policy layer (``app/learning/lesson_plan.py``)."""
 
 import json
+import random
 import uuid
 
 import pytest
@@ -244,6 +245,54 @@ def test_a_margin_too_small_to_mean_anything_prefers_nothing() -> None:
 def test_one_format_alone_has_nothing_to_be_better_than() -> None:
     hints = scaffolding_from_profile({"score_by_format": _formats(mcq=(0.9, 0.5))})
     assert hints.preferred_item_type is None
+
+
+# --- format beliefs (W1): drawn, not ranked ---------------------------------------------
+
+
+def _beliefs(**by_type: tuple[float, float]) -> dict[str, dict]:
+    return {t: {"alpha": a, "beta": b, "n": 5} for t, (a, b) in by_type.items()}
+
+
+SETTLED = _beliefs(mcq=(10.0, 90.0), short=(90.0, 10.0))
+
+
+def test_format_beliefs_are_drawn_only_when_given_an_rng() -> None:
+    values = {"format_beliefs": SETTLED}
+    assert scaffolding_from_profile(values).preferred_item_type is None
+    assert scaffolding_from_profile(values, rng=random.Random(1)).preferred_item_type == "short"
+
+
+def test_without_beliefs_the_score_rule_still_decides() -> None:
+    values = {"score_by_format": _formats(mcq=(0.9, 0.55), short_answer=(0.6, 0.6))}
+    assert scaffolding_from_profile(values, rng=random.Random(1)).preferred_item_type == "mcq"
+
+
+@pytest.mark.parametrize(
+    "beliefs",
+    [
+        _beliefs(mcq=(10.0, 90.0)),  # one format: nothing to choose between
+        {"mcq": {"alpha": 10.0, "beta": 90.0}, "short": {"alpha": -1.0, "beta": 2.0}},
+        {"mcq": {"alpha": 10.0, "beta": 90.0}, "short": "not a belief"},
+        "not a mapping",
+    ],
+)
+def test_too_few_or_malformed_beliefs_fall_back(beliefs: object) -> None:
+    values = {
+        "format_beliefs": beliefs,
+        "score_by_format": _formats(mcq=(0.9, 0.55), short_answer=(0.6, 0.6)),
+    }
+    assert scaffolding_from_profile(values, rng=random.Random(1)).preferred_item_type == "mcq"
+
+
+def test_a_retained_belief_outranks_the_immediate_one() -> None:
+    """Immediate answers favour mcq; what the learner still remembers favours short."""
+    beliefs = {
+        "mcq": {"alpha": 90.0, "beta": 10.0, "n": 9, "retained": {"alpha": 10.0, "beta": 90.0}},
+        "short": {"alpha": 10.0, "beta": 90.0, "n": 9, "retained": {"alpha": 90.0, "beta": 10.0}},
+    }
+    hints = scaffolding_from_profile({"format_beliefs": beliefs}, rng=random.Random(1))
+    assert hints.preferred_item_type == "short"
 
 
 def test_scaffolding_from_profile_hint_density_high_for_high_help_seeking_low_persistence() -> None:

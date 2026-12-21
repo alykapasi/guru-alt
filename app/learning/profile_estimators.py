@@ -14,15 +14,23 @@ import uuid
 from collections import Counter
 from collections.abc import Awaitable, Callable, Iterable, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from itertools import pairwise
 from typing import Any, Literal
 
-from sqlalchemy import select
+from sqlalchemy import String, cast, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.config import get_settings
+from app.learning import evidence
+from app.learning.format_retention import (
+    Attempt,
+    delayed_updates,
+    format_outcome,
+    retained_beliefs,
+)
+from app.learning.posterior import Beta
 from app.llm import ChatMessage, ChatRole, LLMClient, ModelRole, Usage
 from app.models.assessment import Item, ItemType
 from app.models.chat import Conversation, Message
@@ -628,6 +636,142 @@ async def _estimate_score_by_format(
     return DimensionEstimate(value=value, uncertainty=_uncertainty(total)), Usage()
 
 
+# --- format_beliefs (W1) -------------------------------------------------------
+
+FORMAT_EVIDENCE_KEEP = 0.97
+"""How much of a format belief's evidence survives each new attempt, so older attempts fade
+and the belief stays responsive. Uncalibrated."""
+
+
+async def _item_types(session: AsyncSession, item_ids: Iterable[str]) -> dict[str, str]:
+    """``{item_id: item_type}`` for the items that still exist."""
+    ids = {uuid.UUID(i) for i in item_ids}
+    if not ids:
+        return {}
+    rows = await session.execute(select(Item.id, Item.item_type).where(Item.id.in_(ids)))
+    return {str(item_id): item_type for item_id, item_type in rows.all()}
+
+
+def _has_prediction(event: LearningEvent) -> bool:
+    return bool(event.payload.get("item_id")) and isinstance(
+        event.payload.get("predicted"), int | float
+    )
+
+
+FORMAT_RETENTION_LOOKBACK_DAYS = 90
+"""How far back the retained belief reads. Its own query, not the refresh window: that window is
+a count of rows, which a heavy learner can fill in under a week, and a delayed outcome needs
+both ends of a gap of a week or more. Uncalibrated."""
+
+
+def _utc(at: datetime) -> datetime:
+    return at.replace(tzinfo=UTC) if at.tzinfo is None else at.astimezone(UTC)
+
+
+async def _attempts_for_retention(session: AsyncSession, learner_id: uuid.UUID) -> list[Attempt]:
+    """Every observation row in the lookback, one per component, with its item's format.
+
+    Read raw rather than through ``_observations``, which collapses an answer's per-component
+    rows: Part B pairs attempts per component, and needs the rows to count an answer once.
+    """
+    since = datetime.now(UTC).replace(tzinfo=None) - timedelta(days=FORMAT_RETENTION_LOOKBACK_DAYS)
+    rows = await session.execute(
+        select(
+            LearningEvent.kc_id,
+            LearningEvent.attempt_id,
+            LearningEvent.payload,
+            LearningEvent.created_at,
+            Item.item_type,
+        )
+        .join(Item, cast(Item.id, String) == LearningEvent.payload["item_id"].astext)
+        .where(
+            LearningEvent.learner_id == learner_id,
+            LearningEvent.event_type == "observation",
+            LearningEvent.created_at >= since,
+        )
+    )
+    attempts = []
+    for kc_id, attempt_id, payload, created_at, item_type in rows.all():
+        observed = payload.get("observed_at")
+        predicted = payload.get("predicted")
+        attempts.append(
+            Attempt(
+                kc_id=kc_id,
+                attempt_id=attempt_id,
+                observed_at=_utc(datetime.fromisoformat(observed) if observed else created_at),
+                item_type=item_type,
+                score=float(payload.get("score") or 0.0),
+                predicted=float(predicted) if isinstance(predicted, int | float) else None,
+                hints_used=int(payload.get("hints_used") or 0),
+                prior_attempts=int(payload.get("prior_attempts") or 0),
+                taught_first=payload.get("taught_first") is True,
+            )
+        )
+    return attempts
+
+
+async def _estimate_format_beliefs(
+    ctx: EstimatorContext,
+) -> tuple[DimensionEstimate | None, Usage]:
+    """A Beta belief per question format about how often the learner beats the tracer's
+    expectation on it (Part A), and a ``retained`` belief judged by what they still did days
+    later (Part B), which the planner draws from. Recomputed on every refresh, so replay-safe.
+    Reads events only: it writes nothing to mastery state."""
+    graded = [e for e in _observations(ctx.events) if _has_prediction(e)]
+    if not graded:
+        return None, Usage()
+    types = await _item_types(ctx.session, (e.payload["item_id"] for e in graded))
+    prior = Beta.prior()
+    beliefs: dict[str, Beta] = {}
+    counts: Counter[str] = Counter()
+    for e in graded:
+        item_type = types.get(e.payload["item_id"])
+        if item_type is None:
+            continue
+        outcome = format_outcome(
+            float(e.payload.get("score") or 0.0), float(e.payload["predicted"])
+        )
+        weight = evidence.weigh(
+            evidence.FORMAT_ANSWER,
+            hints_used=e.payload.get("hints_used") or 0,
+            prior_attempts=e.payload.get("prior_attempts") or 0,
+        ).value
+        beliefs[item_type] = (
+            beliefs.get(item_type, prior)
+            .forget(FORMAT_EVIDENCE_KEEP, prior)
+            .observe(outcome, weight)
+        )
+        counts[item_type] += 1
+    qualifying = {t for t, n in counts.items() if n >= FORMAT_EFFECTIVENESS_MIN_PER_TYPE}
+    if len(qualifying) < FORMAT_EFFECTIVENESS_MIN_TYPES:
+        return None, Usage()
+    settings = get_settings()
+    updates = delayed_updates(
+        await _attempts_for_retention(ctx.session, ctx.learner_id),
+        min_days=settings.retention_min_days,
+        probe_days=settings.retention_probe_days,
+    )
+    retained = retained_beliefs(
+        {t: beliefs[t] for t in qualifying}, updates, keep=FORMAT_EVIDENCE_KEEP
+    )
+    value = {
+        t: {
+            "alpha": beliefs[t].alpha,
+            "beta": beliefs[t].beta,
+            "n": counts[t],
+            "retained": {
+                "alpha": retained[t][0].alpha,
+                "beta": retained[t][0].beta,
+                "n": retained[t][1],
+            },
+        }
+        for t in qualifying
+    }
+    # The planner draws from the retained beliefs, so their spread is the dimension's.
+    uncertainty = statistics.mean(retained[t][0].uncertainty for t in qualifying)
+    return DimensionEstimate(value=value, uncertainty=uncertainty), Usage()
+
+
 # --- Context & preferences: note format -------------------------------------
 
 NOTE_FORMAT_MIN_CHOICES = 3
@@ -782,6 +926,19 @@ DIMENSION_SPECS: list[DimensionSpec] = [
         observation=(
             "Mean score and mean difficulty per question format. Formats are not matched on "
             "difficulty or topic, so a higher score is not evidence a format teaches better."
+        ),
+    ),
+    DimensionSpec(
+        key="format_beliefs",
+        kind="trait",
+        source="behavioral",
+        estimate=_estimate_format_beliefs,
+        label="Which question formats help you remember",
+        observation=(
+            "Per question format, how often you did better than expected on a component when "
+            "you answered it unaided a day or more after practising it that way. Answers at "
+            "the time only set the starting guess; this steers which format is offered and "
+            "says nothing about what you have mastered."
         ),
     ),
     DimensionSpec(

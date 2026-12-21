@@ -298,11 +298,36 @@ later) and may be ensembled.
 **Assistance discount.** Mastery is a claim about unaided ability, so an assisted attempt is a
 noisier measurement of it, not a smaller success. Hints reported by the caller plus prior attempts
 at the same item *in the same sitting* scale the observation's weight by `1 / (1 + scaffolds)`
-(`app/learning/assistance.py`), which in a Glicko update reduces both the ability move and the
+(`app/learning/evidence.py`), which in a Glicko update reduces both the ability move and the
 uncertainty shrinkage — symmetrically, in either direction. Guided practice hints and re-asks the
 same problem, so without this three scaffolded rounds read as three independent demonstrations.
 Repeat exposure is windowed: meeting the same item weeks later is the retention practice FSRS
 schedules and counts fully.
+
+**Evidence weights (W2).** Assistance is one of six factors `evidence.weigh` multiplies: production
+vs recognition (with a guess floor on the score), assistance, delay since the last exposure,
+transfer to a new setting, grader reliability per item type, and independence (a flat repeat
+discount, plus `cap_factor`, a cap on one component's total weight per sitting). Each caller
+names its `Rules`: `TRACER` for mastery and three for the question-format beliefs. Today only
+assistance is active in the tracer, which keeps its output identical to before W2
+(`tests/test_evidence_golden.py`); the others are uncalibrated and wait for real learner data.
+Every evidence event records its tier — `measured`, `inferred` or `self_reported` — and an
+observation records the factors behind its `credit` (event schema 6). Only `measured` evidence
+may ever satisfy a mastery bar.
+
+**Prerequisite propagation (W3).** A measured answer also informs the prerequisites of the
+component it measured (`app/learning/propagation.py`). A pass gives each direct prerequisite a third
+of its weight and the next level a ninth; a diamond's shared ancestor takes the larger path, not the
+sum. A failure spreads a tenth across the direct prerequisites only, in proportion to each one's
+variance, and a prerequisite the grader named takes 80% of that. This evidence is `inferred`: it
+moves a separate *combined* estimate on `learner_kc_state` (`combined_ability`,
+`combined_uncertainty`), never the measured `ability`/`uncertainty` mastery reads, so it cannot
+make anything mastered. A component's total inferred weight is capped at the larger of one answer's
+worth and its measured weight. Each prerequisite that moved gets a `prerequisite_inference` event
+with the share, the weight before and after the cap, and the prior and posterior. The combined
+estimate sets the difficulty of a component's first practice question, and a detour goes to the
+prerequisite that would take most of the blame (the least certain) rather than the first in order.
+All the shares are named, uncalibrated constants.
 
 ### 7.3 Continuous estimator (Elo/Glicko-style) — baseline
 
@@ -325,6 +350,12 @@ importance/coverage), with uncertainty propagated (e.g. weighted variance); unte
 node's uncertainty. **Multi-KC items** apportion the update across their tagged KCs by weight (an
 additive approximation; PFA/AFM is the principled upgrade later). The dashboard reads every level so a
 learner drills from "Calculus 62% (wide)" into "Integrals 40%, integration-by-parts weakest."
+
+Since W3 a roll-up (`app/learning/rollup.py`) is a distribution, not a single mean: the estimate and
+its spread, a count of components in each status (`untested`, `inferred`, `in_progress`,
+`mastered`), and `coverage`, the fraction measured. `untested` and `in_progress` are distinct states
+in the schema and the API, and `inferred` is neither: never answered, but suggested by answers
+elsewhere. The estimate itself still rolls up measured evidence only.
 
 ### 7.5 Event log = DKT's training set
 
