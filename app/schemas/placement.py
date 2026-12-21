@@ -2,7 +2,7 @@
 
 from pydantic import BaseModel, Field
 
-from app.schemas.assessment import ItemRead, KCEstimateRead
+from app.schemas.assessment import KCEstimateRead
 
 
 class PlacementPromptRead(BaseModel):
@@ -15,4 +15,3 @@ class PlacementSubmit(BaseModel):
 
 class PlacementResultRead(BaseModel):
     seeded: list[KCEstimateRead]
-    light_test_items: list[ItemRead]

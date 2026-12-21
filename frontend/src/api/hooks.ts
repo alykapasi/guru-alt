@@ -368,6 +368,63 @@ export function useGenerateLessonPlan(subjectId: string | undefined) {
   });
 }
 
+/** Put back everything the starting questions passed over (W7). */
+export function useStartFromBeginning(subjectId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async () => {
+      const { data, error } = await api.POST(
+        "/api/v1/subjects/{subject_id}/lesson-plan/from-beginning",
+        { params: { path: { subject_id: subjectId } } },
+      );
+      if (error) throw error;
+      return data;
+    },
+    onSuccess: (data) => {
+      queryClient.setQueryData(["lesson-plan", subjectId], data);
+    },
+  });
+}
+
+/** The next question of a component's test-out, or the one still waiting (W5). */
+export function useTestOutQuestion(kcId: string) {
+  return useMutation({
+    mutationFn: async () => {
+      const { data, error } = await api.POST("/api/v1/kcs/{kc_id}/test-out", {
+        params: { path: { kc_id: kcId } },
+      });
+      if (error) throw error;
+      return data;
+    },
+  });
+}
+
+/** Answer a test-out question. The plan is refetched once the run is over and not between its
+ * questions: a pass can close the very row the learner is answering in. */
+export function useAnswerTestOut(subjectId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (answer: {
+      itemId: string;
+      response: Record<string, unknown>;
+      attemptId: string;
+    }) => {
+      const { data, error } = await api.POST("/api/v1/items/{item_id}/answer", {
+        params: { path: { item_id: answer.itemId } },
+        body: { response: answer.response, attempt_id: answer.attemptId },
+      });
+      if (error) throw error;
+      return data;
+    },
+    onSuccess: (data) => {
+      if (data.test_out?.outcome !== "continue") {
+        queryClient.invalidateQueries({ queryKey: ["lesson-plan", subjectId] });
+      }
+      queryClient.invalidateQueries({ queryKey: ["mastery", subjectId] });
+    },
+  });
+}
+
 /** A learner's answer to an offered detour — take it or skip it (S11). A 409 means the detour
  * closed before the decision landed (the blocker resolved itself, say); there is nothing to
  * patch onto a plan that no longer has that offer. React Query does not refetch after a failed

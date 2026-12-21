@@ -6,6 +6,7 @@ import {
   useKC,
   useLessonPlan,
   usePlacementPrompt,
+  useStartFromBeginning,
   useSubmitPlacement,
 } from "../../api/hooks";
 import type { components } from "../../api/schema";
@@ -98,6 +99,7 @@ export function LessonPlanPanel({
 }) {
   const { data: plan, isLoading } = useLessonPlan(subjectId);
   const decideDetour = useDecideDetour(subjectId);
+  const fromBeginning = useStartFromBeginning(subjectId);
   const activeStep = plan?.steps.find((s) => s.status === "active");
   const { data: activeKC } = useKC(activeStep?.kc_id);
   const practice = useStartPractice(subjectId, activeKC?.name);
@@ -134,6 +136,21 @@ export function LessonPlanPanel({
           </p>
         )}
       </div>
+      {plan.steps.some((s) => s.passed_over === "placed") && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <p className="text-caption text-base-content/70">
+            Your plan starts where your first answers pointed.
+          </p>
+          <button
+            type="button"
+            className="btn btn-ghost btn-xs"
+            disabled={fromBeginning.isPending}
+            onClick={() => fromBeginning.mutate()}
+          >
+            Start from the beginning
+          </button>
+        </div>
+      )}
       <GoalStatusBar status={plan.goal_status} deferredCount={plan.deferred_kc_count} />
       <div className="flex flex-col gap-1">
         {plan.steps.map((step) =>
@@ -145,7 +162,11 @@ export function LessonPlanPanel({
               deciding={decideDetour.isPending}
             />
           ) : (
-            <LessonStepRow key={step.order} step={step} />
+            <LessonStepRow // By component for a new step, so a test-out open in it survives the plan reordering.
+              key={step.step_type === "new" ? step.kc_id : step.order}
+              step={step}
+              subjectId={subjectId}
+            />
           ),
         )}
       </div>

@@ -334,9 +334,6 @@ class Settings(BaseSettings):
     # Max negotiation rounds for the refinement gate before it auto-commits the latest proposal.
     refinement_max_rounds: int = 3
 
-    # Number of light-test items a placement run administers (the cost/UX tuning knob).
-    placement_light_test_size: int = 3
-
     # Gap (minutes) beyond which two consecutive learning events are treated as different
     # sessions — shared by every profile estimator that reasons about session-scoped behavior,
     # and by the tracer's repeat-exposure discount (mastery.recent_attempts_at_item): one
@@ -404,6 +401,11 @@ class Settings(BaseSettings):
     # Every one of those answers still feeds mastery as usual. Uncalibrated (S18).
     detour_disprove_passes: int = 3
 
+    # Unaided passes in a row, on different questions, before the plan moves on from a component
+    # that is plainly easy and offers a test-out instead (W7). Reaching the mastery bar on
+    # practice aimed at 75% takes about fourteen, or twenty-six with no source behind it.
+    jump_forward_passes: int = 3
+
     # A head start carried over an accepted concept link (S24) starts from the source's current
     # estimate, but never more certain than this: the idea was shown elsewhere, in another
     # context, and that is weaker evidence than showing it here. Uncalibrated (S18).
@@ -441,7 +443,7 @@ class Settings(BaseSettings):
     due_reviews_limit: int = 200
 
     # Memory write-back (Phase 5). How many of a conversation's most recent messages get fed to
-    # extraction — cost/UX bound, same idiom as placement_light_test_size. A candidate memory is
+    # extraction — cost/UX bound. A candidate memory is
     # skipped as a near-duplicate if its cosine distance to an existing same-(learner, kind)
     # memory is at or below this threshold. How many memories a tutor turn retrieves for context.
     memory_extraction_window: int = 20
@@ -478,7 +480,7 @@ class Settings(BaseSettings):
     agentic_max_iterations: int = 4
 
     # Live-fetch tool (Phase 6): cap on how much extracted webpage text fetch_webpage returns
-    # to the model — cost/UX bound, same idiom as placement_light_test_size.
+    # to the model — cost/UX bound.
     fetch_webpage_max_chars: int = 6_000
 
     # Max attempt-rounds per guided-practice workflow turn (Phase 6) — same

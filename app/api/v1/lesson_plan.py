@@ -17,6 +17,7 @@ from app.schemas.lesson_plan import (
 from app.services import branches as branches_svc
 from app.services import knowledge as knowledge_svc
 from app.services import lesson_plan as svc
+from app.services import starting_point as starting_point_svc
 
 router = APIRouter(tags=["lesson-plan"])
 
@@ -46,6 +47,18 @@ async def get_lesson_plan(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "no lesson plan for this subject yet")
     # The one place every answer leads back to, so a plan running low gets its next branch (W6).
     await branches_svc.map_ahead(session, map_next, plan)
+    return await svc.plan_read(session, plan)
+
+
+@router.post("/subjects/{subject_id}/lesson-plan/from-beginning", response_model=LessonPlanRead)
+async def start_from_beginning(subject_id: uuid.UUID, session: SessionDep, learner: CurrentLearner):
+    """Put back what the starting probe passed over (W7)."""
+    await knowledge_svc.require_visible_subject(session, subject_id, learner.id)
+    plan = await starting_point_svc.start_from_beginning(
+        session, learner_id=learner.id, subject_id=subject_id
+    )
+    if plan is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "no lesson plan for this subject yet")
     return await svc.plan_read(session, plan)
 
 

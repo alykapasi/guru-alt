@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_llm_client
+from app.learning import item_generation
 from app.learning.grading import auto_grade
 from app.learning.tracer import Estimate
 from app.llm.providers import FakeProvider
@@ -86,10 +87,10 @@ async def _graph(session: AsyncSession) -> tuple[Learner, Subject, KC, KC]:
 # --- service layer ------------------------------------------------------
 
 
-async def test_run_placement_seeds_inferred_kc_and_light_tests_root(
+async def test_run_placement_seeds_what_the_background_gives_evidence_for(
     db_session: AsyncSession,
 ) -> None:
-    learner, subject, root, dependent = await _graph(db_session)
+    learner, subject, _root, dependent = await _graph(db_session)
     # Candidates ordered (topic.slug, kc.slug): [a-root=1, b-dependent=2].
     llm = _sequenced_client([_inference_reply(kc_index=2, level="strong"), MCQ_REPLY])
 
@@ -99,36 +100,10 @@ async def test_run_placement_seeds_inferred_kc_and_light_tests_root(
         learner_id=learner.id,
         subject=subject,
         background="I've done a lot of cell biology before.",
-        light_test_size=3,
     )
 
     assert len(result.seeded) == 1
     assert result.seeded == {dependent.id: Estimate(ability=1.75, uncertainty=0.6)}
-
-    assert len(result.light_test_items) == 1
-    item = result.light_test_items[0]
-    assert item.item_type == ItemType.MCQ
-    assert [link.kc_id for link in item.kc_links] == [root.id]
-
-
-async def test_run_placement_reuses_existing_item_for_kc(db_session: AsyncSession) -> None:
-    learner, subject, root, _dependent = await _graph(db_session)
-    existing, _ = await svc.item_generation.generate_mcq_item(
-        db_session, _sequenced_client([MCQ_REPLY]), root, owner_learner_id=learner.id
-    )
-    assert existing is not None
-
-    llm = _sequenced_client([_inference_reply(kc_index=2)])  # only inference call expected
-    result = await svc.run_placement(
-        db_session,
-        llm,
-        learner_id=learner.id,
-        subject=subject,
-        background="hi",
-        light_test_size=3,
-    )
-
-    assert [i.id for i in result.light_test_items] == [existing.id]
 
 
 async def test_run_placement_never_overwrites_existing_state(db_session: AsyncSession) -> None:
@@ -140,7 +115,6 @@ async def test_run_placement_never_overwrites_existing_state(db_session: AsyncSe
         learner_id=learner.id,
         subject=subject,
         background="bg",
-        light_test_size=3,
     )
     assert [e.ability for e in first.seeded.values()] == [1.75]
 
@@ -152,7 +126,6 @@ async def test_run_placement_never_overwrites_existing_state(db_session: AsyncSe
         learner_id=learner.id,
         subject=subject,
         background="bg2",
-        light_test_size=3,
     )
     assert second.seeded == {}  # no-op: dependent already has state
 
@@ -165,7 +138,7 @@ async def test_run_placement_never_overwrites_existing_state(db_session: AsyncSe
     assert state.combined_ability == 1.75  # untouched by the second run
 
 
-async def test_run_placement_light_test_answer_does_not_get_clobbered_by_rerun(
+async def test_run_placement_does_not_clobber_a_real_answer(
     db_session: AsyncSession,
 ) -> None:
     learner, subject, root, _dependent = await _graph(db_session)
@@ -176,10 +149,12 @@ async def test_run_placement_light_test_answer_does_not_get_clobbered_by_rerun(
         learner_id=learner.id,
         subject=subject,
         background="bg",
-        light_test_size=3,
     )
-    item = result.light_test_items[0]
-    assert item.answer_key is not None
+    assert root.id not in result.seeded
+    item, _ = await item_generation.generate_mcq_item(
+        db_session, _sequenced_client([MCQ_REPLY]), root, owner_learner_id=learner.id
+    )
+    assert item is not None and item.answer_key is not None
     correct_choice = item.answer_key["correct"]
 
     grade = auto_grade(ItemType.MCQ, item.answer_key, {"choice": correct_choice})
@@ -204,7 +179,6 @@ async def test_run_placement_light_test_answer_does_not_get_clobbered_by_rerun(
         learner_id=learner.id,
         subject=subject,
         background="bg2",
-        light_test_size=3,
     )
     state = await db_session.scalar(
         select(LearnerKCState).where(
@@ -227,10 +201,8 @@ async def test_run_placement_empty_subject_is_a_noop(db_session: AsyncSession) -
         learner_id=learner.id,
         subject=subject,
         background="bg",
-        light_test_size=3,
     )
     assert result.seeded == {}
-    assert result.light_test_items == []
 
 
 # --- HTTP level -----------------------------------------------------------
@@ -257,7 +229,7 @@ async def test_placement_prompt_endpoint(api_client: AsyncClient, db_session: As
     assert r.status_code == 404
 
 
-async def test_placement_endpoint_seeds_and_returns_items(
+async def test_placement_endpoint_seeds(
     api_client: AsyncClient, db_session: AsyncSession, sequenced_llm: list[str]
 ) -> None:
     r = await api_client.post(f"{API}/subjects", json={"slug": "phys", "name": "Physics"})
@@ -281,8 +253,6 @@ async def test_placement_endpoint_seeds_and_returns_items(
     body = r.json()
     assert len(body["seeded"]) == 1
     assert body["seeded"][0]["kc_id"] == root_id
-    assert len(body["light_test_items"]) == 1
-    assert "answer_key" not in body["light_test_items"][0]
 
     r = await api_client.post(f"{API}/subjects/{uuid.uuid4()}/placement", json={"background": "x"})
     assert r.status_code == 404
@@ -318,7 +288,6 @@ async def test_private_subject_placement_is_hidden_before_model_or_seed(
                 learner_id=api_learner.id,
                 subject=subject,
                 background="secret",
-                light_test_size=1,
             )
     finally:
         app.dependency_overrides.pop(get_llm_client, None)

@@ -61,10 +61,7 @@ component breakdown all read fields an MCQ cannot populate. An open question is 
 generatable type that fills them, so it is what an unspecified default should produce.
 
 It is not free, and that is the trade being made deliberately rather than by inheritance: a
-SHORT answer costs a SMART-role rubric call to grade, where an MCQ costs nothing. Placement
-still generates MCQs on purpose (``app.services.placement``) — a light test wants breadth per
-token and is not trying to teach anything — and that call names the generator directly rather
-than relying on this.
+SHORT answer costs a SMART-role rubric call to grade, where an MCQ costs nothing.
 """
 
 
@@ -130,6 +127,24 @@ async def item_for_kc(
         learner_id=learner_id,
         generator=generator,
         target_difficulty=target_difficulty,
+    )
+
+
+async def probe_item_for_kc(
+    session: AsyncSession, llm: LLMClient, *, learner_id: uuid.UUID, kc: KC
+) -> Item | None:
+    """A written question for the starting probe (W7), at the difficulty that says most: one
+    the learner is as likely to miss as to pass, where practice aims for one they will pass."""
+    standing = (await mastery.kc_standings(session, learner_id, [kc.id]))[kc.id]
+    return await _fresh_or_generate(
+        session,
+        llm,
+        kc,
+        learner_id=learner_id,
+        item_type=ItemType.SHORT,
+        target_difficulty=difficulty.target_for(
+            standing.combined, success_rate=difficulty.INFORMATIVE_SUCCESS_RATE
+        ),
     )
 
 

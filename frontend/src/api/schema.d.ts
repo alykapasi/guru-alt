@@ -919,6 +919,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/conversations/{conversation_id}/starting-point": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Find Starting Point
+         * @description Find where to start in a new subject, one question at a time (W7).
+         *
+         *     Called when a session opens, and for each thing the learner does until no ``item`` comes
+         *     back; the lesson then opens with an ordinary message. Held under the same claim as a turn.
+         */
+        post: operations["find_starting_point_api_v1_conversations__conversation_id__starting_point_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/conversations/{conversation_id}/turns": {
         parameters: {
             query?: never;
@@ -2208,6 +2231,26 @@ export interface paths {
         put?: never;
         /** Decide Lesson Plan Detour */
         post: operations["decide_lesson_plan_detour_api_v1_subjects__subject_id__lesson_plan_detours__prereq_kc_id__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/subjects/{subject_id}/lesson-plan/from-beginning": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start From Beginning
+         * @description Put back what the starting probe passed over (W7).
+         */
+        post: operations["start_from_beginning_api_v1_subjects__subject_id__lesson_plan_from_beginning_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4167,10 +4210,17 @@ export interface components {
              * Format: uuid
              */
             kc_id: string;
+            /**
+             * Offer Test Out
+             * @default false
+             */
+            offer_test_out: boolean;
             /** Opened At */
             opened_at?: string | null;
             /** Order */
             order: number;
+            /** Passed Over */
+            passed_over?: string | null;
             /** Preferred Item Type */
             preferred_item_type: string | null;
             /** Source Subject Id */
@@ -4458,8 +4508,6 @@ export interface components {
         };
         /** PlacementResultRead */
         PlacementResultRead: {
-            /** Light Test Items */
-            light_test_items: components["schemas"]["ItemRead"][];
             /** Seeded */
             seeded: components["schemas"]["KCEstimateRead"][];
         };
@@ -5147,6 +5195,36 @@ export interface components {
         /** StakesUpdate */
         StakesUpdate: {
             level: components["schemas"]["Stakes"] | null;
+        };
+        /**
+         * StartingPointRead
+         * @description The question being asked, or no ``item`` when the lesson can open.
+         */
+        StartingPointRead: {
+            item: components["schemas"]["ItemRead"] | null;
+            /** Max Questions */
+            max_questions: number;
+            /** Number */
+            number: number;
+        };
+        /**
+         * StartingPointSubmit
+         * @description What the learner did while Guru finds where to start (W7). ``open`` only asks which
+         *     question is waiting; ``unknown`` steers the search and is not evidence.
+         */
+        StartingPointSubmit: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "open" | "answer" | "unknown" | "beginning";
+            /** Attempt Id */
+            attempt_id?: string | null;
+            /**
+             * Text
+             * @default
+             */
+            text: string;
         };
         /**
          * StatedClaimsRead
@@ -6930,6 +7008,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RemovalImpactRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    find_starting_point_api_v1_conversations__conversation_id__starting_point_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartingPointSubmit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StartingPointRead"];
                 };
             };
             /** @description Validation Error */
@@ -8866,6 +8979,37 @@ export interface operations {
                 "application/json": components["schemas"]["DetourDecisionSubmit"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LessonPlanRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_from_beginning_api_v1_subjects__subject_id__lesson_plan_from_beginning_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                subject_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {

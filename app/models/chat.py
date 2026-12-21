@@ -36,6 +36,9 @@ class ConversationPhase(StrEnum):
     # Guided practice paused for a side discussion. Resuming or skipping is explicit — a side
     # question or a skip must never be graded as a wrong answer (S52).
     PRACTICE_PAUSED = "practice_paused"
+    # Finding where to start in a new subject (W7). ``active_item_id`` is the question asked, or
+    # NULL once the starting point is settled and the lesson has yet to open.
+    FINDING_START = "finding_start"
 
 
 class TurnStatus(StrEnum):
