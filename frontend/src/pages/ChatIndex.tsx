@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Navigate } from "react-router-dom";
 import { useConversations, useSubjects } from "../api/hooks";
 import { WaysIn } from "../components/chat/WaysIn";
@@ -8,6 +9,9 @@ import { WaysIn } from "../components/chat/WaysIn";
 export function ChatIndex() {
   const { data: conversations, isLoading } = useConversations();
   const { data: subjects } = useSubjects();
+  // The chat being opened joins the list before its page is reached. Resuming it from here would
+  // drop the way in that was chosen.
+  const [opening, setOpening] = useState(false);
 
   if (isLoading) {
     return (
@@ -22,7 +26,7 @@ export function ChatIndex() {
   }
 
   const latest = conversations?.find((c) => c.kind === "chat");
-  if (latest) {
+  if (latest && !opening) {
     return <Navigate to={`/app/chat/${latest.id}`} replace />;
   }
 
@@ -41,7 +45,7 @@ export function ChatIndex() {
           Guru answers from your subject&apos;s materials when it has them, and says when it
           doesn&apos;t.
         </p>
-        <WaysIn subjectId={subjects?.[0]?.id} />
+        <WaysIn subjectId={subjects?.[0]?.id} onOpening={() => setOpening(true)} />
       </div>
     </main>
   );
