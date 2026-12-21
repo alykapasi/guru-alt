@@ -4,7 +4,7 @@ import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
 import { ChatShell } from "./ChatShell";
 import { setViewportWide } from "../../test/viewport";
 
-vi.mock("../NavBar", () => ({ NavBar: () => null }));
+vi.mock("../nav/Rail", () => ({ Rail: () => null, RailContents: () => null }));
 vi.mock("../ImpersonationBanner", () => ({ ImpersonationBanner: () => null }));
 vi.mock("./ConversationSidebar", () => ({
   ConversationSidebar: () => <p>conversation list</p>,

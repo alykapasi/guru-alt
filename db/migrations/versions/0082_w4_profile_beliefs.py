@@ -8,11 +8,8 @@ next refresh recomputes the row.
 description said a higher score there was not evidence a format teaches better. Its stored
 rows go, so nothing reads or shows them again.
 
-Numbered 0082 to leave 0081 to the UI branch's ``0081_message_blocks``; whichever merges second
-points its ``down_revision`` at the other.
-
 Revision ID: 0082_w4_profile_beliefs
-Revises: 0080_w3_inferred_evidence
+Revises: 0081_message_blocks
 Create Date: 2026-12-21 18:00:00
 
 """
@@ -25,7 +22,7 @@ from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
 revision: str = "0082_w4_profile_beliefs"
-down_revision: str | Sequence[str] | None = "0080_w3_inferred_evidence"
+down_revision: str | Sequence[str] | None = "0081_message_blocks"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

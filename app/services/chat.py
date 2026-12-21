@@ -44,6 +44,7 @@ from app.services import session_runner as session_runner_svc
 from app.services.assessment import item_to_read
 from app.services.grounding import format_grounding
 from app.services.lesson_plan import PlanGroundingContext
+from app.services.reply_format import with_reply_format
 from app.services.turn_common import (
     TurnEvent,
     add_message,
@@ -55,7 +56,7 @@ from app.services.turn_common import (
 
 log = structlog.get_logger(__name__)
 
-TUTOR_SYSTEM_PROMPT = (
+TUTOR_SYSTEM_PROMPT = with_reply_format(
     "You are Guru, a patient and encouraging tutor. Explain ideas clearly and "
     "concisely, check the learner's understanding with questions, and prefer worked "
     "examples over lecturing. Adapt to the learner's level."

@@ -14,7 +14,7 @@ import type { Citation } from "../../api/sse";
  * arrived on. Wide content (code, tables) scrolls inside its own box rather than widening the
  * column: a long line in a code sample must not push the transcript sideways. */
 const PROSE =
-  "flex flex-col gap-3 [&_h1]:text-h2 [&_h2]:text-h3 [&_h3]:text-body [&_h3]:font-semibold " +
+  "flex flex-col gap-3.5 [&_h1]:text-h2 [&_h2]:text-h3 [&_h3]:text-body [&_h3]:font-semibold " +
   "[&_p]:text-body [&_ul]:list-disc [&_ul]:pl-6 [&_ol]:list-decimal [&_ol]:pl-6 " +
   "[&_li]:text-body [&_strong]:font-semibold " +
   "[&_code]:bg-base-200 [&_code]:rounded-field [&_code]:px-1 [&_code]:text-[0.9em] " +
@@ -24,7 +24,7 @@ const PROSE =
   "[&_blockquote]:border-l-2 [&_blockquote]:pl-4 " +
   "[&_table]:w-full [&_table]:text-body [&_th]:border-base-300 [&_th]:border-b [&_th]:text-left " +
   "[&_th]:p-2 [&_td]:border-base-300 [&_td]:border-b [&_td]:p-2 " +
-  "[&_.katex-display]:overflow-x-auto [&_.katex-display]:overflow-y-hidden [&_.katex-display]:py-1";
+  "[&_.katex-display]:overflow-x-auto [&_.katex-display]:overflow-y-hidden [&_.katex-display]:py-2 [&_.katex-display]:my-1 [&_.katex]:text-[1.08em]";
 
 /**
  * The renderer itself. Reached through RichText, which loads this lazily — KaTeX and the

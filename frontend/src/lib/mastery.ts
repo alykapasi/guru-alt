@@ -24,3 +24,20 @@ export function coverageLabel(assessed: number, total: number): string {
   if (assessed === 0) return "not assessed yet";
   return `${assessed} of ${total} assessed`;
 }
+
+/** The share of a subject's components that are mastered (0–1): what a subject's ring in the
+ * rail shows. Mastered is the conservative estimate (V02), so this only grows on measured
+ * evidence — unlike the expected score, it does not start at a flattering 50%. */
+export function masteredShare(topics: { kcs: { mastered: boolean }[] }[]): number {
+  const kcs = (topics ?? []).flatMap((t) => t.kcs ?? []);
+  return kcs.length === 0 ? 0 : kcs.filter((k) => k.mastered).length / kcs.length;
+}
+
+/** Up to two letters naming a subject inside its ring: "Linear algebra" → "LA",
+ * "Calculus" → "Ca". */
+export function initials(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return "?";
+  if (words.length === 1) return words[0].slice(0, 2).replace(/^./, (c) => c.toUpperCase());
+  return (words[0][0] + words[1][0]).toUpperCase();
+}

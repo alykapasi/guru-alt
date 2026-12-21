@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { useParams } from "react-router-dom";
+import { useParams, useSearchParams } from "react-router-dom";
 import { useChatConversation } from "../hooks/useChatConversation";
-import { usePracticeAction } from "../api/hooks";
+import { useKC, usePracticeAction } from "../api/hooks";
 import { MessageList } from "../components/chat/MessageList";
 import { Composer } from "../components/chat/Composer";
 import { ItemPanel } from "../components/lessons/ItemPanel";
@@ -12,10 +12,20 @@ import { RATINGS } from "../lib/flashcardRatings";
 import type { CheckResult, Citation } from "../api/sse";
 import { TurnError } from "../components/chat/TurnError";
 import { QuestionCard } from "../components/lessons/QuestionCard";
+import { FocusBar } from "../components/lessons/FocusBar";
+import { lessonProgress } from "../components/lessons/lessonProgress";
+import { LessonViewContext } from "../components/lessons/lessonView";
+import { NoticedNote } from "../components/lessons/NoticedNote";
+import { useFirstLessonSession } from "../components/lessons/firstLesson";
+import { FirstLessonFork } from "../components/lessons/FirstLessonFork";
 import { SidePanel } from "../components/layout/SidePanel";
 import { useMediaQuery, WIDE_QUERY } from "../hooks/useMediaQuery";
 import { LiveAnnouncer } from "../components/LiveAnnouncer";
 import { useTurnAnnouncement } from "../hooks/useTurnAnnouncement";
+
+/** What the session sends to start itself. It is the page's doing, not the learner's, so it is
+ * not shown back to them as something they said. */
+export const SESSION_OPENER = "Let's begin.";
 
 const PRACTICE_ENDED_NOTICE = "That question no longer fits your plan, so practice ended.";
 
@@ -59,12 +69,18 @@ export function Session() {
   // gone), but leaves no `sessionDetail` a DETAIL_COPY lookup would recognize — it is neither
   // an outcome nor an error, just the learner choosing not to answer.
   const [skipped, setSkipped] = useState(false);
+  // Focus mode reveals the lesson a block at a time (docs/DESIGN.md "Lesson focus mode").
+  const [shown, setShown] = useState(1);
+  // The learner's first lesson is also their onboarding (Stage C): the page offers a few
+  // choices a lesson would offer anyway, and notes what they say about how this learner learns.
+  const [params] = useSearchParams();
+  const first = params.get("first") === "1";
 
   useEffect(() => {
     if (isLoadingMessages || pending || hasStartedRef.current) return;
     if (messages.length === 0) {
       hasStartedRef.current = true;
-      send("Let's begin.", { mode: "workflow" });
+      send(SESSION_OPENER, { mode: "workflow" });
     }
   }, [isLoadingMessages, messages.length, pending, send]);
 
@@ -123,6 +139,39 @@ export function Session() {
   const grade = (newest?.check_result ?? null) as CheckResult | null;
   const notice = endedNotice ?? (practicePaused ? "Practice paused" : null);
   const announcement = useTurnAnnouncement(!!pending, error, grade, notice);
+  const { data: kc } = useKC(item?.kcs[0]?.kc_id);
+  const title = kc?.name ?? conversation?.title?.replace(/^Practice:\s*/, "") ?? "Practice";
+  const exitTo = conversation?.subject_id
+    ? `/app/lessons?subject=${conversation.subject_id}`
+    : "/app/lessons";
+  const { opening, blocks, answered, gated, checkAt, questionHeld, spine, step } = lessonProgress({
+    messages,
+    pending,
+    shown,
+    ended,
+    hasItem: !!item,
+  });
+  const firstLesson = useFirstLessonSession(first ? conversationId : undefined, {
+    gated,
+    answered,
+  });
+  // The fork a first lesson offers after its idea: see it worked, or have a go.
+  const fork = first && gated && shown === 1 && blocks[1]?.kind === "example" && checkAt > 1;
+  // The note becomes the settings once the first answer has been marked.
+  const marked = messages.some((m) => m.check_result) || ended;
+  const noticedNote = first ? (
+    <NoticedNote
+      noticed={firstLesson.noticed}
+      closed={firstLesson.closed}
+      review={marked}
+      planHref={exitTo}
+      onClose={firstLesson.close}
+    />
+  ) : null;
+  const shownMessages =
+    messages[0]?.role === "user" && messages[0].content === SESSION_OPENER
+      ? messages.slice(1)
+      : messages;
 
   const itemPanel = (
     <ItemPanel
@@ -134,95 +183,144 @@ export function Session() {
       // While paused a rating would go to the tutor, not the grader (spec §4.2), so the
       // learner must go back to the question before rating it.
       ratingDisabled={!!pending || practicePaused}
+      questionHeld={questionHeld}
     />
   );
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1">
-      <main id="main" tabIndex={-1} className="outline-none flex min-h-0 min-w-0 flex-1 flex-col">
-        <LiveAnnouncer message={announcement} />
-        {isLoadingMessages ? (
-          <div className="flex flex-1 items-center justify-center">
-            <p className="text-caption text-base-content/70">Loading session…</p>
-          </div>
-        ) : (
-          <MessageList
-            messages={messages}
-            pending={pending}
-            goal={null}
-            awaitingGoalAccept={false}
-            onAcceptGoal={() => {}}
-            onCitationClick={setCitation}
-            hasEarlier={hasEarlierMessages}
-            isLoadingEarlier={isLoadingEarlier}
-            onLoadEarlier={loadEarlierMessages}
+    <>
+      <FocusBar title={title} exitTo={exitTo} steps={spine} current={step} />
+      <div className="flex min-h-0 min-w-0 flex-1">
+        <main
+          id="main"
+          tabIndex={-1}
+          className="bg-base-100 flex min-h-0 min-w-0 flex-1 flex-col outline-none"
+        >
+          <LiveAnnouncer message={announcement} />
+          {isLoadingMessages ? (
+            <div className="flex flex-1 items-center justify-center">
+              <p className="text-caption text-base-content/70">Loading session…</p>
+            </div>
+          ) : (
+            <LessonViewContext.Provider value={firstLesson.lessonView}>
+              <MessageList
+                messages={shownMessages}
+                pending={pending}
+                hideUserContent={SESSION_OPENER}
+                lessonShown={gated ? shown : undefined}
+                pendingIsLesson={opening}
+                goal={null}
+                awaitingGoalAccept={false}
+                onAcceptGoal={() => {}}
+                onCitationClick={setCitation}
+                hasEarlier={hasEarlierMessages}
+                isLoadingEarlier={isLoadingEarlier}
+                onLoadEarlier={loadEarlierMessages}
+                // On a wide screen the note is in the margin; on a narrow one it closes the lesson.
+                after={!wide && marked ? noticedNote : undefined}
+              />
+            </LessonViewContext.Provider>
+          )}
+          {error && (
+            <TurnError
+              error={error}
+              canRetry={canRetry}
+              retryAfter={retryAfter}
+              onRetry={() => void retry()}
+            />
+          )}
+          {endedNotice ? (
+            <PracticePausedStrip onResume={handleResume} onSkip={handleSkip} notice={endedNotice} />
+          ) : practicePaused ? (
+            <PracticePausedStrip
+              onResume={handleResume}
+              onSkip={handleSkip}
+              disabled={practiceBusy}
+            />
+          ) : (
+            awaitingReply &&
+            !ended && (
+              <PracticeControls onPause={handlePause} onSkip={handleSkip} disabled={practiceBusy} />
+            )
+          )}
+          {fork ? (
+            <FirstLessonFork
+              pitch={firstLesson.noticed.explanation_level}
+              total={blocks.length}
+              onPitch={(level) => firstLesson.notice("explanation_level", level)}
+              onTryFirst={() => {
+                firstLesson.notice("guidance", "exploration");
+                setShown(checkAt + 1);
+              }}
+              onExample={() => {
+                firstLesson.notice("guidance", "guided");
+                setShown(2);
+              }}
+            />
+          ) : (
+            gated &&
+            shown < blocks.length && (
+              <div className="mx-auto flex w-full max-w-3xl items-center justify-between gap-4 px-4 pb-3 sm:px-6">
+                <p className="text-caption text-base-content/70">
+                  Step {shown} of {blocks.length}
+                </p>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => setShown((n) => n + 1)}
+                >
+                  Continue
+                </button>
+              </div>
+            )
+          )}
+          {!wide && !questionHeld && (
+            <QuestionCard item={item} onShow={() => setQuestionOpen(true)} />
+          )}
+          <Composer
+            disabled={!!pending || ended}
+            onSend={(content) => send(content, { mode: "workflow" })}
+            fixedMode="workflow"
+            placeholder={practicePaused ? "Ask anything…" : "Your answer…"}
           />
-        )}
-        {error && (
-          <TurnError
-            error={error}
-            canRetry={canRetry}
-            retryAfter={retryAfter}
-            onRetry={() => void retry()}
-          />
-        )}
-        {endedNotice ? (
-          <PracticePausedStrip onResume={handleResume} onSkip={handleSkip} notice={endedNotice} />
-        ) : practicePaused ? (
-          <PracticePausedStrip
-            onResume={handleResume}
-            onSkip={handleSkip}
-            disabled={practiceBusy}
-          />
-        ) : (
-          awaitingReply &&
-          !ended && (
-            <PracticeControls onPause={handlePause} onSkip={handleSkip} disabled={practiceBusy} />
-          )
-        )}
-        {!wide && <QuestionCard item={item} onShow={() => setQuestionOpen(true)} />}
-        <Composer
-          disabled={!!pending || ended}
-          onSend={(content) => send(content, { mode: "workflow" })}
-          fixedMode="workflow"
-          placeholder={practicePaused ? "Ask anything…" : "Your answer…"}
-        />
-      </main>
-      {/* Evidence stacks above the question rather than replacing it: a learner opening a
+        </main>
+        {/* Evidence stacks above the question rather than replacing it: a learner opening a
           citation is checking a source *in order to answer*, so hiding the item they are
           answering to show it would defeat the click. On a narrow screen each is its own
           sheet, and the citation's opens over the question's (S53). */}
-      {wide ? (
-        <aside
-          aria-label="Practice question"
-          className="border-base-300 divide-base-300 flex w-80 shrink-0 flex-col divide-y border-l"
-        >
-          {citation && <CitationPane citation={citation} onClose={() => setCitation(null)} />}
-          {itemPanel}
-        </aside>
-      ) : (
-        <>
-          <SidePanel
-            open={questionOpen}
-            onClose={() => setQuestionOpen(false)}
-            side="right"
-            label="Practice question"
-            width="w-80"
-          >
-            {itemPanel}
-          </SidePanel>
-          <SidePanel
-            open={citation !== null}
-            onClose={() => setCitation(null)}
-            side="right"
-            label="Source"
-            width="w-80"
-            showClose={false}
+        {wide ? (
+          <aside
+            aria-label="Practice question"
+            className="border-base-300 bg-base-200 flex w-96 shrink-0 flex-col border-l"
           >
             {citation && <CitationPane citation={citation} onClose={() => setCitation(null)} />}
-          </SidePanel>
-        </>
-      )}
-    </div>
+            {noticedNote && <div className="px-4 pt-5">{noticedNote}</div>}
+            {itemPanel}
+          </aside>
+        ) : (
+          <>
+            <SidePanel
+              open={questionOpen}
+              onClose={() => setQuestionOpen(false)}
+              side="right"
+              label="Practice question"
+              width="w-80"
+            >
+              {itemPanel}
+            </SidePanel>
+            <SidePanel
+              open={citation !== null}
+              onClose={() => setCitation(null)}
+              side="right"
+              label="Source"
+              width="w-80"
+              showClose={false}
+            >
+              {citation && <CitationPane citation={citation} onClose={() => setCitation(null)} />}
+            </SidePanel>
+          </>
+        )}
+      </div>
+    </>
   );
 }

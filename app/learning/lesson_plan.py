@@ -628,6 +628,256 @@ def horizon_extension(
     return [kc_id for kc_id in objective_kc_ids if kc_id not in planned][:room]
 
 
+_CLOSED = ("done", "skipped")
+
+
+def _is_external(step: StepDict) -> bool:
+    return step["step_type"] == "detour" and step.get("detour_reason") == DETOUR_EXTERNAL
+
+
+def _close_finished(result: list[StepDict], mastered: set[str], disproved: set[str]) -> None:
+    """Steps 1 and 2. A ``"new"`` step whose KC is now mastered flips to ``"done"``. A
+    ``"detour"`` step whose KC is now mastered flips to ``"done"`` with
+    ``detour_outcome="mastered"`` — a proposal included, since a proposal is dropped once there is
+    nothing left for it to test, and a proposal is never activated by mastery either (one-way
+    ratchet — a KC that later needs review again gets a fresh review step, not an un-done "new"
+    step).
+
+    A taken (non-proposed) detour whose KC is in ``disproved`` *and* has a truthy ``opened_at``
+    flips to ``"done"`` with ``detour_outcome="disproved"`` — the grader's hypothesis looks wrong,
+    and the learner goes back to the step it was blocking. A detour with no ``opened_at`` (written
+    before this existed) is never disproved, since there is no trustworthy start for "after" to
+    mean anything, and a proposal is never disproved at all — it was never acted on, so there is
+    nothing to disprove. An external detour (S24) is never disproved either, whatever
+    ``opened_at`` says: it is not a hypothesis about a struggle, so there is nothing for a passing
+    answer to disprove.
+    """
+    for step in result:
+        if step["status"] in _CLOSED:
+            continue
+        if step["step_type"] == "new":
+            if step["kc_id"] in mastered:
+                step["status"] = "done"
+        elif step["step_type"] == "detour":
+            if step["kc_id"] in mastered:
+                step["status"], step["detour_outcome"] = "done", "mastered"
+            elif (
+                step["status"] != "proposed"
+                and step["kc_id"] in disproved
+                and step.get("opened_at")
+                and not _is_external(step)
+            ):
+                step["status"], step["detour_outcome"] = "done", "disproved"
+
+
+def _drop_orphaned_offers(
+    result: list[StepDict], blocked_status: Mapping[str, str]
+) -> list[StepDict]:
+    """Step 3. A ``"proposed"`` detour whose blocked step (``detour_for``) is now ``"done"``, or
+    is no longer in the plan at all, is dropped outright — no ``detour_outcome``, since an offer
+    nobody answered is not a decision. A ``pending``/``active`` (guided) detour is untouched by
+    this: it was already taken, not merely offered, so it runs its own course. An external detour
+    (S24) of *any* open status (``pending``/``active``/``proposed``) is dropped the same way once
+    its blocked step is done or gone — unlike an ordinary detour, accepting an external one is not
+    itself evidence the prerequisite was needed, so there is no course of its own for it to run
+    once the step it was for no longer needs it.
+    """
+    return [
+        step
+        for step in result
+        if not (
+            step["step_type"] == "detour"
+            and (
+                step["status"] == "proposed"
+                or (_is_external(step) and step["status"] not in _CLOSED)
+            )
+            and blocked_status.get(step.get("detour_for") or "", "done") == "done"
+        )
+    ]
+
+
+def _insert_detour(
+    result: list[StepDict],
+    trigger: Detour,
+    *,
+    blocked_status: Mapping[str, str],
+    mastered: set[str],
+    guidance: Guidance,
+    now: datetime | None,
+) -> None:
+    """Step 0. A detour (S11) is inserted as its own step, unless one for that prerequisite is
+    already open (``OPEN_DETOUR_STATUSES``). Every insertion stamps ``offered_at`` now, in
+    *either* mode — the moment this step, as opposed to some earlier one on the same route,
+    entered the plan (S11 fix round 2: a route can legitimately reopen after closing
+    ``"mastered"``, and ``offered_at`` is what a caller keys a per-step outcome record on instead
+    of the route alone). Under guided guidance it is also inserted taken — ``status="pending"``,
+    ``opened_at`` stamped the same moment. Under exploration guidance it is only *proposed* (V07):
+    ``status="proposed"``, no ``opened_at`` yet — the learner has not agreed to go yet. Where each
+    sorts is ``_reorder``'s business.
+
+    An external detour (S24) goes through the same guidance/already-open/already-mastered rules —
+    a cross-subject prerequisite has no other lifecycle to reuse — plus one rule of its own
+    (review fix round 1): it is refused outright if its blocked step is already ``"done"`` or
+    ``"skipped"`` *in this revision*. The caller computes its candidates from the plan as it
+    stood *before* this revision, which cannot see a blocked step this revision's own mastery
+    flip just finished; refusing it here, against ``blocked_status`` as revised, stops a step
+    already done from getting a needless external step inserted ahead of it — and, worse, that
+    step becoming active instead of the one actually next. An ordinary detour never needs this:
+    its blocked step is the caller's own active step, which mastery flipping it to done would
+    make ineligible to be a *trigger* in the first place.
+    """
+    prereq_id = str(trigger.prereq_kc_id)
+    if (
+        trigger.reason == DETOUR_EXTERNAL
+        and blocked_status.get(str(trigger.blocked_kc_id), "done") in _CLOSED
+    ):
+        return
+    already_open = any(
+        step["step_type"] == "detour"
+        and step["status"] in OPEN_DETOUR_STATUSES
+        and step["kc_id"] == prereq_id
+        for step in result
+    )
+    # A detour to a component the learner has already mastered would send them to work they
+    # have demonstrated; the decision is made against mastery, but the plan may have moved on
+    # since.
+    if already_open or prereq_id in mastered:
+        return
+    offered_at = (now or datetime.now(UTC)).isoformat()
+    step = StepDict(
+        kc_id=prereq_id,
+        order=0,
+        step_type="detour",
+        status="proposed" if guidance == "exploration" else "pending",
+        target_difficulty=None,
+        hint_density=None,
+        preferred_item_type=None,
+        detour_for=str(trigger.blocked_kc_id),
+        detour_reason=trigger.reason,
+        offered_at=offered_at,
+        opened_at=None if guidance == "exploration" else offered_at,
+    )
+    if trigger.source_subject_id is not None:
+        step["source_subject_id"] = str(trigger.source_subject_id)
+        step["source_subject_name"] = trigger.source_subject_name
+    result.append(step)
+
+
+def _sync_reviews(result: list[StepDict], due_order: list[str]) -> None:
+    """Step 4. An existing non-closed ``"review"`` step whose KC is no longer due flips to
+    ``"done"`` (it was reviewed, or the retention window passed). A due KC with no existing
+    non-closed review step gets a new ``"pending"`` one."""
+    due_set = set(due_order)
+    covered: set[str] = set()
+    for step in result:
+        if step["step_type"] != "review" or step["status"] in _CLOSED:
+            continue
+        if step["kc_id"] not in due_set:
+            step["status"] = "done"
+        else:
+            covered.add(step["kc_id"])
+    for kc_id in due_order:
+        if kc_id in covered:
+            continue
+        result.append(
+            StepDict(
+                kc_id=kc_id,
+                order=0,
+                step_type="review",
+                status="pending",
+                target_difficulty=None,
+                hint_density=None,
+                preferred_item_type=None,
+            )
+        )
+        covered.add(kc_id)
+
+
+def _reorder(result: list[StepDict], due_order: list[str]) -> None:
+    """Step 5. ``order`` is recomputed in four buckets: an accepted (non-proposed, non-external)
+    open detour first — it is the direct response to the failure that just happened, and
+    putting a queue of flashcards between the two breaks that connection, while FSRS intervals
+    are measured in days and tolerate a few minutes — then reviews (soonest-due first), then new
+    steps, proposals and external detours (a proposal or an external immediately before the step
+    it targets, since nothing else in the plan moves for an offer not yet accepted), then closed
+    steps last."""
+    review_rank = {kc_id: i for i, kc_id in enumerate(due_order)}
+    blocked_order = {step["kc_id"]: step["order"] for step in result if step["step_type"] == "new"}
+
+    def bucket(step: StepDict) -> int:
+        if step["status"] in _CLOSED:
+            return 3
+        if (
+            step["step_type"] == "detour"
+            and step["status"] != "proposed"
+            and not _is_external(step)
+        ):
+            return 0
+        return 1 if step["step_type"] == "review" else 2
+
+    def within_bucket(step: StepDict) -> Any:
+        if step["status"] not in _CLOSED and step["step_type"] == "review":
+            return review_rank.get(step["kc_id"], len(due_order))
+        if step["status"] == "proposed" or (_is_external(step) and step["status"] not in _CLOSED):
+            return (blocked_order.get(step.get("detour_for") or "", step["order"]), 0)
+        if bucket(step) == 2:
+            return (step["order"], 1)
+        return step["order"]
+
+    result.sort(key=lambda s: (bucket(s), within_bucket(s)))
+    for i, step in enumerate(result):
+        step["order"] = i
+
+
+def _activate_first(result: list[StepDict]) -> None:
+    """Step 6. ``active`` is the first step whose status is not ``"done"``, ``"skipped"`` or
+    ``"proposed"`` — a proposal is never made active by revision; it only becomes active once
+    the learner accepts it via ``decide_detour``."""
+    for step in result:
+        if step["status"] == "active":
+            step["status"] = "pending"
+    for step in result:
+        if step["status"] not in ("done", "skipped", "proposed"):
+            step["status"] = "active"
+            break
+
+
+def _refresh_hints(
+    result: list[StepDict],
+    scaffolding: ScaffoldingHints,
+    *,
+    provisional: set[str],
+    retention_checks: set[str],
+    transfer_checks: set[str],
+) -> None:
+    """Step 7. Scaffolding hints refresh on every open step, and so does ``check_first`` —
+    whether the step's KC is provisional, a head start carried over a concept link that practice
+    has not yet confirmed (S24) — and ``retention_check``, whether a review step's KC is due a
+    retention check, and ``transfer_check`` likewise (S14; a retention check wins). Closed steps
+    keep the hints they were actually taught under. An external detour (S24) is practised in the
+    learner's preferred format rather than ``DETOUR_ITEM_TYPE``: it is not a diagnostic question
+    about a hypothesis, it is the prerequisite itself."""
+    for step in result:
+        if step["status"] in _CLOSED:
+            continue
+        step["target_difficulty"] = scaffolding.target_difficulty
+        step["hint_density"] = scaffolding.hint_density
+        diagnostic = step["step_type"] == "detour" and not _is_external(step)
+        step["preferred_item_type"] = (
+            DETOUR_ITEM_TYPE if diagnostic else scaffolding.preferred_item_type
+        )
+        step["approach_note"] = None if diagnostic else scaffolding.approach_note
+        step["check_first"] = step["kc_id"] in provisional
+        step["retention_check"] = (
+            step["step_type"] == "review" and step["kc_id"] in retention_checks
+        )
+        step["transfer_check"] = (
+            step["step_type"] == "review"
+            and step["kc_id"] in transfer_checks
+            and not step["retention_check"]
+        )
+
+
 def revise_steps(
     steps: Sequence[StepDict],
     *,
@@ -649,246 +899,44 @@ def revise_steps(
     ``due_review_kc_ids`` must already be ordered soonest-due first (as
     ``mastery.due_reviews`` returns them) — that order becomes the review-step ordering.
 
-    0. A ``detour`` (S11) is inserted ahead of everything as its own step, unless one for that
-       prerequisite is already open (``OPEN_DETOUR_STATUSES``). Every insertion stamps
-       ``offered_at`` now, in *either* mode — the moment this step, as opposed to some earlier
-       one on the same route, entered the plan (S11 fix round 2: a route can legitimately
-       reopen after closing ``"mastered"``, and ``offered_at`` is what a caller keys a
-       per-step outcome record on instead of the route alone). Under guided guidance it is
-       also inserted taken — ``status="pending"``, ``opened_at`` stamped the same moment — and
-       sorts before due reviews: a detour is the direct response to the failure that just
-       happened, and putting a queue of flashcards between the two breaks that connection,
-       while FSRS intervals are measured in days and tolerate a few minutes. Under exploration
-       guidance it is only *proposed* (V07): ``status="proposed"``, no ``opened_at`` yet, and
-       it sorts immediately before the step it was proposed for rather than ahead of
-       everything — the learner has not agreed to go yet, so nothing else in the plan moves
-       for it. Every ``external_detours`` entry (S24) is inserted the same way, one at a time,
-       through the same guidance/already-open/already-mastered rules ``detour`` gets — a
-       cross-subject prerequisite has no other lifecycle to reuse — plus one rule of its own
-       (review fix round 1): it is refused outright if its blocked step is already ``"done"``
-       or ``"skipped"`` *in this revision*, checked fresh against the mastery flip above rather
-       than against whatever the caller saw before calling — a caller computes its candidates
-       from the plan as it stood before this revision, which cannot know a blocked step this
-       revision's own mastery flip just finished.
-    1. A ``"new"`` step whose KC is now mastered flips to ``"done"``. A ``"detour"`` step whose
-       KC is now mastered flips to ``"done"`` with ``detour_outcome="mastered"`` — a proposal
-       included, since a proposal is dropped once there is nothing left for it to test, and a
-       proposal is never activated by mastery either (one-way ratchet — a KC that later needs
-       review again gets a fresh review step, not an un-done "new" step).
-    2. A taken (non-proposed) detour whose KC is in ``disproved_kc_ids`` *and* has a truthy
-       ``opened_at`` flips to ``"done"`` with ``detour_outcome="disproved"`` — the grader's
-       hypothesis looks wrong, and the learner goes back to the step it was blocking. A detour
-       with no ``opened_at`` (written before this existed) is never disproved, since there is
-       no trustworthy start for "after" to mean anything, and a proposal is never disproved at
-       all — it was never acted on, so there is nothing to disprove. An external detour (S24)
-       is never disproved either, whatever ``opened_at`` says: it is not a hypothesis about a
-       struggle, so there is nothing for a passing answer to disprove.
-    3. A ``"proposed"`` detour whose blocked step (``detour_for``) is now ``"done"``, or is no
-       longer in the plan at all, is dropped outright — no ``detour_outcome``, since an offer
-       nobody answered is not a decision. A ``pending``/``active`` (guided) detour is untouched
-       by this: it was already taken, not merely offered, so it runs its own course. An
-       external detour (S24) of *any* open status (``pending``/``active``/``proposed``) is
-       dropped the same way once its blocked step is done or gone — unlike an ordinary detour,
-       accepting an external one is not itself evidence the prerequisite was needed, so there
-       is no course of its own for it to run once the step it was for no longer needs it.
-    4. An existing non-closed ``"review"`` step whose KC is no longer due flips to ``"done"``
-       (it was reviewed, or the retention window passed). A due KC with no existing non-closed
-       review step gets a new ``"pending"`` one.
-    5. ``order`` is recomputed: an accepted (non-proposed, non-external) open detour first,
-       then reviews (soonest-due first), then new steps, proposals and external detours (a
-       proposal or an external immediately before the step it targets), then closed
-       (``"done"``/``"skipped"``) steps last.
-    6. ``active`` is recomputed: the first step whose status is not ``"done"``, ``"skipped"``
-       or ``"proposed"`` — a proposal is never made active by revision; it only becomes active
-       once the learner accepts it via ``decide_detour``.
-    7. Scaffolding hints refresh on every step not ``"done"`` or ``"skipped"``, and so does
-       ``check_first`` — whether the step's KC is in ``provisional_kc_ids``, a head start
-       carried over a concept link that practice has not yet confirmed (S24) — and
-       ``retention_check``, whether a review step's KC is in ``retention_check_kc_ids``, and
-       ``transfer_check`` likewise (S14; a retention check wins).
-       Closed steps
-       keep the hints they were actually taught under. An external detour (S24) is practised
-       in the learner's preferred format rather than ``DETOUR_ITEM_TYPE``: it is not a
-       diagnostic question about a hypothesis, it is the prerequisite itself.
+    The steps, in the order they run (each helper documents its own rules):
+
+    1-2. ``_close_finished``: mastered steps close; a disproved detour closes.
+    3. ``_drop_orphaned_offers``: an offer whose blocked step is done or gone is dropped.
+    0. ``_insert_detour``: ``detour``, then each of ``external_detours``, enters the plan.
+    4. ``_sync_reviews``: reviews no longer due close; newly due ones are added.
+    5. ``_reorder``: detour, reviews, new steps, closed steps.
+    6. ``_activate_first``: the first open, accepted step becomes active.
+    7. ``_refresh_hints``: open steps take the current scaffolding and check flags.
     """
     result: list[StepDict] = [StepDict(**step) for step in steps]  # shallow per-step copy
-
-    def _is_external(step: StepDict) -> bool:
-        return step["step_type"] == "detour" and step.get("detour_reason") == DETOUR_EXTERNAL
-
-    CLOSED = ("done", "skipped")
-
     mastered = {str(kc_id) for kc_id in mastered_kc_ids}
-    disproved = {str(kc_id) for kc_id in disproved_kc_ids}
     due_order = [str(kc_id) for kc_id in due_review_kc_ids]
-    due_set = set(due_order)
 
-    for step in result:
-        if step["status"] in ("done", "skipped"):
-            continue
-        if step["step_type"] == "new":
-            if step["kc_id"] in mastered:
-                step["status"] = "done"
-        elif step["step_type"] == "detour":
-            if step["kc_id"] in mastered:
-                step["status"], step["detour_outcome"] = "done", "mastered"
-            elif (
-                step["status"] != "proposed"
-                and step["kc_id"] in disproved
-                and step.get("opened_at")
-                and not _is_external(step)
-            ):
-                step["status"], step["detour_outcome"] = "done", "disproved"
-
+    _close_finished(result, mastered, {str(kc_id) for kc_id in disproved_kc_ids})
     blocked_status = {
         step["kc_id"]: step["status"] for step in result if step["step_type"] == "new"
     }
-    result = [
-        step
-        for step in result
-        if not (
-            step["step_type"] == "detour"
-            and (
-                step["status"] == "proposed"
-                or (_is_external(step) and step["status"] not in CLOSED)
-            )
-            and blocked_status.get(step.get("detour_for") or "", "done") == "done"
-        )
-    ]
-
-    def _insert(trigger: Detour) -> None:
-        prereq_id = str(trigger.prereq_kc_id)
-        # An external trigger (S24 review fix round 1) is computed by the caller from the plan
-        # as it stood *before* this revision — `_external_detours` reads pre-revision steps, so
-        # it cannot see a blocked step this very revision's mastery flip (above) just finished.
-        # Refusing it here, against `blocked_status` as revised, is what stops a step already
-        # done from getting a needless external step inserted ahead of it — and, worse, that
-        # step becoming active instead of the one actually next. An ordinary `detour` never
-        # needs this: its blocked step is the caller's own active step, which mastery flipping
-        # it to done would make ineligible to be a *trigger* in the first place, not merely a
-        # target of one already in flight.
-        if (
-            trigger.reason == DETOUR_EXTERNAL
-            and blocked_status.get(str(trigger.blocked_kc_id), "done") in CLOSED
-        ):
-            return
-        already_open = any(
-            step["step_type"] == "detour"
-            and step["status"] in OPEN_DETOUR_STATUSES
-            and step["kc_id"] == prereq_id
-            for step in result
-        )
-        # A detour to a component the learner has already mastered would send them to work
-        # they have demonstrated; the decision is made against mastery, but the plan may have
-        # moved on since.
-        if already_open or prereq_id in mastered:
-            return
-        offered_at = (now or datetime.now(UTC)).isoformat()
-        step = StepDict(
-            kc_id=prereq_id,
-            order=0,
-            step_type="detour",
-            status="proposed" if guidance == "exploration" else "pending",
-            target_difficulty=None,
-            hint_density=None,
-            preferred_item_type=None,
-            detour_for=str(trigger.blocked_kc_id),
-            detour_reason=trigger.reason,
-            offered_at=offered_at,
-            opened_at=None if guidance == "exploration" else offered_at,
-        )
-        if trigger.source_subject_id is not None:
-            step["source_subject_id"] = str(trigger.source_subject_id)
-            step["source_subject_name"] = trigger.source_subject_name
-        result.append(step)
-
+    result = _drop_orphaned_offers(result, blocked_status)
     for trigger in (*([detour] if detour is not None else []), *external_detours):
-        _insert(trigger)
-
-    covered: set[str] = set()
-    for step in result:
-        if step["step_type"] != "review" or step["status"] in ("done", "skipped"):
-            continue
-        if step["kc_id"] not in due_set:
-            step["status"] = "done"
-        else:
-            covered.add(step["kc_id"])
-
-    for kc_id in due_order:
-        if kc_id in covered:
-            continue
-        result.append(
-            StepDict(
-                kc_id=kc_id,
-                order=0,
-                step_type="review",
-                status="pending",
-                target_difficulty=None,
-                hint_density=None,
-                preferred_item_type=None,
-            )
+        _insert_detour(
+            result,
+            trigger,
+            blocked_status=blocked_status,
+            mastered=mastered,
+            guidance=guidance,
+            now=now,
         )
-        covered.add(kc_id)
-
-    review_rank = {kc_id: i for i, kc_id in enumerate(due_order)}
-
-    blocked_order = {step["kc_id"]: step["order"] for step in result if step["step_type"] == "new"}
-
-    def _bucket(step: StepDict) -> int:
-        if step["status"] in CLOSED:
-            return 3
-        if (
-            step["step_type"] == "detour"
-            and step["status"] != "proposed"
-            and not _is_external(step)
-        ):
-            return 0
-        return 1 if step["step_type"] == "review" else 2
-
-    def _within_bucket(step: StepDict) -> Any:
-        if step["status"] not in CLOSED and step["step_type"] == "review":
-            return review_rank.get(step["kc_id"], len(due_order))
-        if step["status"] == "proposed" or (_is_external(step) and step["status"] not in CLOSED):
-            return (blocked_order.get(step.get("detour_for") or "", step["order"]), 0)
-        if _bucket(step) == 2:
-            return (step["order"], 1)
-        return step["order"]
-
-    result.sort(key=lambda s: (_bucket(s), _within_bucket(s)))
-    for i, step in enumerate(result):
-        step["order"] = i
-
-    for step in result:
-        if step["status"] == "active":
-            step["status"] = "pending"
-    for step in result:
-        if step["status"] not in ("done", "skipped", "proposed"):
-            step["status"] = "active"
-            break
-
-    provisional = {str(kc_id) for kc_id in provisional_kc_ids}
-    retention_checks = {str(kc_id) for kc_id in retention_check_kc_ids}
-    transfer_checks = {str(kc_id) for kc_id in transfer_check_kc_ids}
-    for step in result:
-        if step["status"] in CLOSED:
-            continue
-        step["target_difficulty"] = scaffolding.target_difficulty
-        step["hint_density"] = scaffolding.hint_density
-        diagnostic = step["step_type"] == "detour" and not _is_external(step)
-        step["preferred_item_type"] = (
-            DETOUR_ITEM_TYPE if diagnostic else scaffolding.preferred_item_type
-        )
-        step["approach_note"] = None if diagnostic else scaffolding.approach_note
-        step["check_first"] = step["kc_id"] in provisional
-        step["retention_check"] = (
-            step["step_type"] == "review" and step["kc_id"] in retention_checks
-        )
-        step["transfer_check"] = (
-            step["step_type"] == "review"
-            and step["kc_id"] in transfer_checks
-            and not step["retention_check"]
-        )
-
+    _sync_reviews(result, due_order)
+    _reorder(result, due_order)
+    _activate_first(result)
+    _refresh_hints(
+        result,
+        scaffolding,
+        provisional={str(kc_id) for kc_id in provisional_kc_ids},
+        retention_checks={str(kc_id) for kc_id in retention_check_kc_ids},
+        transfer_checks={str(kc_id) for kc_id in transfer_check_kc_ids},
+    )
     return result
 
 

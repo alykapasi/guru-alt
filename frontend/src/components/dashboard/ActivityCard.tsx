@@ -16,9 +16,9 @@ export function ActivityCard() {
   const momentum = MOMENTUM_COPY[data.momentum] ?? MOMENTUM_COPY.none;
 
   return (
-    <div className="border-base-300 flex items-center gap-8 rounded-box border p-6">
+    <div className="bg-base-100 border-base-300 flex flex-wrap items-center gap-x-8 gap-y-4 rounded-box border p-6">
       <div className="flex items-center gap-3">
-        <span className="bg-accent/15 text-accent flex size-11 items-center justify-center rounded-full">
+        <span className="bg-accent text-accent-content flex size-11 items-center justify-center rounded-full">
           <Flame size={20} />
         </span>
         <div>
@@ -26,7 +26,7 @@ export function ActivityCard() {
           <p className="text-caption text-base-content/70">day streak</p>
         </div>
       </div>
-      <div className="border-base-300 flex items-center gap-2 border-l pl-8">
+      <div className="border-base-300 flex items-center gap-2 sm:border-l sm:pl-8">
         <momentum.icon size={16} className="text-base-content/70" />
         <div>
           <p className="text-body">{momentum.label}</p>

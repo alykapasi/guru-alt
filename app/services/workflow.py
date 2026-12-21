@@ -22,6 +22,7 @@ from app.agent.workflow import (
     workflow_config,
 )
 from app.core.config import get_settings
+from app.learning.lesson_blocks import parse_blocks
 from app.llm.attribution import metered
 from app.llm.meter import CallRefused
 from app.llm.pricing import price_usd
@@ -37,6 +38,7 @@ from app.services import assessment as assessment_svc
 from app.services import checkpoints, learner_context
 from app.services.assessment import item_to_read
 from app.services.grounding import format_grounding
+from app.services.reply_format import with_reply_format
 from app.services.session_runner import short_answer_item_for_kc, transfer_item_for_kc
 from app.services.turn_common import (
     TurnEvent,
@@ -47,14 +49,14 @@ from app.services.turn_common import (
 
 log = structlog.get_logger(__name__)
 
-WORKFLOW_SYSTEM_PROMPT = (
+WORKFLOW_SYSTEM_PROMPT = with_reply_format(
     "You are Guru, running a short guided-practice walkthrough. Give a brief worked example "
     "for the knowledge component below, then pose that exact practice problem for the learner "
     "to attempt in their own words — do not invent a different problem, since their answer is "
     "graded against this one. Keep it focused and conversational."
 )
 
-CHECK_FIRST_SYSTEM_PROMPT = (
+CHECK_FIRST_SYSTEM_PROMPT = with_reply_format(
     "You are Guru, confirming something the learner has already shown in another subject. Do "
     "not give a worked example. Pose the practice problem below for the learner to attempt in "
     "their own words — do not invent a different problem, since their answer is graded against "
@@ -343,6 +345,8 @@ async def run_workflow_turn(
     check_result = CheckResultRead.model_validate(graded) if graded else None
 
     citations = extract_citations(last_message, hits) if not resume else []
+    # Only the opening turn presents a lesson; every resumed round is feedback, which is prose.
+    blocks = parse_blocks(last_message) if not resume else []
     # A round that generated nothing has nothing to add to the transcript. Both ``last_message``
     # and ``check_result`` ride the checkpoint, so a flashcard handed back to be rated would
     # otherwise write a fresh assistant message repeating the last one word for word, with the
@@ -360,6 +364,7 @@ async def run_workflow_turn(
             citations=citations,
             check_result=check_result,
             grounding_count=grounding_count,
+            blocks=blocks,
         )
     # A round can end without calling a model at all: a flashcard answered in prose is sent
     # straight back to be rated, presenting nothing new. It cost nothing to report. (The client
@@ -378,6 +383,7 @@ async def run_workflow_turn(
             # a hint, and is about to answer again — so what the last attempt actually did is
             # the thing they need in front of them (S15).
             check_result=check_result,
+            blocks=blocks,
         )
         return
 

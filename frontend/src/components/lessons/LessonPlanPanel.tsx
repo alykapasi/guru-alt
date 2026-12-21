@@ -1,8 +1,6 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
 import { Play } from "lucide-react";
 import {
-  useCreateConversation,
   useDecideDetour,
   useGenerateLessonPlan,
   useKC,
@@ -13,6 +11,7 @@ import {
 import type { components } from "../../api/schema";
 import { GoalStatusBar } from "./GoalStatusBar";
 import { LessonStepRow } from "./LessonStepRow";
+import { useStartPractice } from "../../hooks/useStartPractice";
 
 type PlacementResult = components["schemas"]["PlacementResultRead"];
 
@@ -98,30 +97,16 @@ export function LessonPlanPanel({
   subjectName?: string;
 }) {
   const { data: plan, isLoading } = useLessonPlan(subjectId);
-  const navigate = useNavigate();
-  const createConversation = useCreateConversation();
   const decideDetour = useDecideDetour(subjectId);
   const activeStep = plan?.steps.find((s) => s.status === "active");
   const { data: activeKC } = useKC(activeStep?.kc_id);
+  const practice = useStartPractice(subjectId, activeKC?.name);
 
   if (isLoading) {
     return <p className="text-caption text-base-content/70">Loading plan…</p>;
   }
   if (!plan) {
     return <NoPlanCard subjectId={subjectId} />;
-  }
-
-  function startPractice() {
-    createConversation.mutate(
-      {
-        subject_id: subjectId,
-        kind: "session",
-        // Session conversations otherwise persist with no title/goal — labels them sensibly
-        // in the conversation history sidebar instead of falling back to "New conversation".
-        title: activeKC ? `Practice: ${activeKC.name}` : undefined,
-      },
-      { onSuccess: (created) => navigate(`/app/lessons/session/${created.id}`) },
-    );
   }
 
   return (
@@ -136,9 +121,9 @@ export function LessonPlanPanel({
         </p>
         {activeStep ? (
           <button
-            onClick={startPractice}
-            disabled={createConversation.isPending}
-            className="btn btn-primary btn-sm shrink-0"
+            onClick={practice.start}
+            disabled={practice.pending}
+            className="btn btn-primary shrink-0"
           >
             <Play size={14} />
             Start practice

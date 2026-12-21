@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { API_BASE, api, apiGet, seedSubjectWithPlan, signIn } from "./journey";
+import { API_BASE, api, apiGet, readLesson, seedSubjectWithPlan, signIn } from "./journey";
 import { expectAccessible } from "./a11y";
 
 /** A learner's own wording in their notes is kept exactly (S40, S58).
@@ -24,8 +24,9 @@ type Note = {
 async function practisedNote(page: Page): Promise<string> {
   await signIn(page);
   const subjectId = await seedSubjectWithPlan(page, `Understand eigenvalues ${Date.now()}`);
-  await page.goto(`/app/lessons?subject_id=${subjectId}`);
+  await page.goto(`/app/lessons?subject=${subjectId}`);
   await page.getByRole("button", { name: "Start practice" }).click();
+  await readLesson(page);
   await expect(page.getByRole("complementary").getByText(/In your own words/)).toBeVisible();
   const stream = page.waitForResponse(
     (r) => r.url().includes("/messages") && r.request().method() === "POST",

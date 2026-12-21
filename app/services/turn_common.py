@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.learning.diagnosis import FailureKind
 from app.learning.grading import GradeResult
+from app.learning.lesson_blocks import LessonBlock
 from app.learning.mastery import Estimate
 from app.llm.meter import CallRefused
 from app.llm.types import ChatMessage, ChatRole, Usage
@@ -39,6 +40,7 @@ async def add_message(
     grounding_count: int | None = None,
     interrupted: str | None = None,
     turn_id: uuid.UUID | None = None,
+    blocks: Sequence[LessonBlock] | None = None,
 ) -> Message:
     actor = session.info.get("admin_actor_id")
     action = session.info.get("admin_action_id")
@@ -56,6 +58,8 @@ async def add_message(
         grounding_count=grounding_count,
         interrupted=interrupted,
         turn_id=turn_id,
+        # An empty reading is stored as NULL: "not laid out in blocks" has one spelling.
+        blocks=[b.model_dump(mode="json") for b in blocks] if blocks else None,
     )
     session.add(message)
     await session.flush()
@@ -112,6 +116,9 @@ class TurnEvent:
     # (S15). Set on "done". The tutor's reply already reflects the grade; this is the part the
     # learner can check it against, because a reply is not a record.
     check_result: CheckResultRead | None = None
+    # The lesson this turn presented, read as blocks (``app.learning.lesson_blocks``). Set on
+    # the "awaiting_reply" that ends a practice round's opening turn; empty otherwise.
+    blocks: list[LessonBlock] = field(default_factory=list)
     # Set on an "error" a refusal produced (S47, S49): what refused, and — for a busy
     # provider — how long to wait before trying again.
     code: str | None = None

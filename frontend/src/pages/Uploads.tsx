@@ -20,9 +20,9 @@ export function Uploads() {
 
   return (
     <div className="flex flex-col gap-6">
-      <h1 className="text-h1">Uploads</h1>
+      <h1 className="text-h1">Library</h1>
       <UploadForm subjects={subjects ?? []} />
-      <div className="border-base-300 flex flex-col gap-4 rounded-box border p-6">
+      <div className="bg-base-100 border-base-300 flex flex-col gap-4 rounded-box border p-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <h2 className="text-h2">Your materials</h2>
           {subjects && subjects.length > 0 && (

@@ -27,6 +27,7 @@ const NoteView = page(() => import("./pages/NoteView"), "NoteView");
 const Memory = page(() => import("./pages/Memory"), "Memory");
 const Account = page(() => import("./pages/Account"), "Account");
 const SubjectWizard = page(() => import("./pages/SubjectWizard"), "SubjectWizard");
+const Welcome = page(() => import("./pages/Welcome"), "Welcome");
 const Admin = page(() => import("./pages/Admin"), "Admin");
 
 /** Keys Chat on conversationId so switching conversations remounts it fresh — its local
@@ -61,6 +62,10 @@ function App() {
           </Route>
           <Route path="/app/lessons/session" element={<SessionShell />}>
             <Route path=":conversationId" element={<SessionRoute />} />
+          </Route>
+          {/* A newcomer's way in is focus mode too: the goal, then straight into a lesson. */}
+          <Route path="/app/welcome" element={<SessionShell />}>
+            <Route index element={<Welcome />} />
           </Route>
           <Route path="/app" element={<PageShell />}>
             <Route index element={<Navigate to={HOME} replace />} />

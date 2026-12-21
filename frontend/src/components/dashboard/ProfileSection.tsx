@@ -20,7 +20,7 @@ export function ProfileSection() {
   const pinned = new Set((preferences ?? []).filter((p) => p.value !== "auto").map((p) => p.key));
 
   return (
-    <div className="border-base-300 flex flex-col gap-4 rounded-box border p-6">
+    <div className="bg-base-100 border-base-300 flex flex-col gap-4 rounded-box border p-6">
       <div className="flex items-center justify-between">
         <h2 className="text-h2">Your learner profile</h2>
         <button
