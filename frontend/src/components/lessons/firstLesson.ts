@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import type { LessonView } from "./lessonView";
 
 /** The first lesson (Stage C): onboarding as a short lesson rather than a survey. Small
  * choices the learner makes while learning say how they like to learn, and the end of the
@@ -92,4 +93,31 @@ export function useFirstLesson(conversationId: string | undefined) {
   }, []);
 
   return { ...state, notice, noticeOnce, close };
+}
+
+/** The first lesson as a session page runs it: the note, plus what the lesson's own choices say.
+ * `conversationId` is undefined for any other session, which notices nothing.
+ *
+ * - Trying first skips the worked example until the question is answered; it is there to read
+ *   afterwards, when it can be checked against what the learner did.
+ * - Opening the held-back step before answering is asking for a hint; afterwards it is only
+ *   checking the answer.
+ * - Answering with the worked example on screen and its last step still closed is working it
+ *   out without the hint. A step opened first was noticed when it was opened. */
+export function useFirstLessonSession(
+  conversationId: string | undefined,
+  { gated, answered }: { gated: boolean; answered: boolean },
+) {
+  const lesson = useFirstLesson(conversationId);
+  const first = conversationId !== undefined;
+  const { noticed, noticeOnce } = lesson;
+  const lessonView: LessonView = {
+    skip: first && gated && noticed.guidance === "exploration" ? ["example"] : [],
+    onRevealStep: first && gated ? () => noticeOnce("hints", "more") : undefined,
+  };
+  const sawExample = first && noticed.guidance === "guided";
+  useEffect(() => {
+    if (sawExample && answered) noticeOnce("hints", "fewer");
+  }, [sawExample, answered, noticeOnce]);
+  return { ...lesson, lessonView };
 }
