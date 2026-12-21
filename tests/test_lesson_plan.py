@@ -2,6 +2,7 @@
 
 import itertools
 import json
+import random
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Literal
@@ -352,7 +353,12 @@ async def test_answer_item_does_not_create_a_plan_that_never_existed(
     assert await svc.get_lesson_plan(db_session, learner.id, subject.id) is None
 
 
-async def test_refresh_profile_auto_revises_existing_plan_hints(db_session: AsyncSession) -> None:
+async def test_refresh_profile_auto_revises_existing_plan_hints(
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The draw is seeded by learner id, which is random here, so its tail would fail the range
+    # below now and then.
+    monkeypatch.setattr(svc, "seeded_rng", lambda *_: random.Random(0))
     learner, subject, _root, _dependent = await _graph(db_session)
     plan = await svc.generate_lesson_plan(
         db_session, fake_llm_client(), learner_id=learner.id, subject_id=subject.id, goal=None
