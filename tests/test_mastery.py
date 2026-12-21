@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.learning import mastery
 from app.learning.mastery import Observation
+from app.learning.rollup import KCStatus
 from app.learning.tracer import DEFAULT_UNCERTAINTY, Estimate, GlickoEstimator
 from app.models.knowledge import KC, Subject, Topic
 from app.models.learner import Learner
@@ -143,17 +144,23 @@ async def test_rollup_topic_widened_by_untested_kc(db_session: AsyncSession) -> 
         await mastery.record_observation(db_session, obs)
 
     a_est = await mastery.estimate_kc(db_session, learner.id, a.id)
-    topic_est = await mastery.rollup_topic(db_session, learner.id, topic.id)
+    rolled = await mastery.rollup_topic(db_session, learner.id, topic.id)
+    topic_est = rolled.estimate
 
     assert topic_est.ability > 0.5  # dominated by what we measured on `a`
     assert a_est.uncertainty < topic_est.uncertainty < DEFAULT_UNCERTAINTY  # `b` widens it
+    # ...and the roll-up says so: half the topic is measured, the other half untested (W3).
+    assert rolled.coverage == 0.5
+    assert rolled.counts[KCStatus.UNTESTED] == 1
 
 
 async def test_rollup_empty_topic_is_prior(db_session: AsyncSession) -> None:
     learner, _, topic, _ = await _seed(db_session, kc_slugs=())
-    est = await mastery.rollup_topic(db_session, learner.id, topic.id)
-    assert est.ability == 0.0
-    assert est.uncertainty == DEFAULT_UNCERTAINTY
+    rolled = await mastery.rollup_topic(db_session, learner.id, topic.id)
+    assert rolled.estimate.ability == 0.0
+    assert rolled.estimate.uncertainty == DEFAULT_UNCERTAINTY
+    assert rolled.total == 0
+    assert rolled.coverage == 0.0
 
 
 async def test_rollup_subject_weights_topics_by_kc_count(db_session: AsyncSession) -> None:
@@ -185,9 +192,12 @@ async def test_rollup_subject_weights_topics_by_kc_count(db_session: AsyncSessio
                 Observation(learner_id=learner.id, kc_weights={wk.id: 1.0}, score=0.0),
             )
 
-    strong_est = await mastery.rollup_topic(db_session, learner.id, strong.id)
-    weak_est = await mastery.rollup_topic(db_session, learner.id, weak.id)
-    subject_est = await mastery.rollup_subject(db_session, learner.id, subject.id)
+    strong_est = (await mastery.rollup_topic(db_session, learner.id, strong.id)).estimate
+    weak_est = (await mastery.rollup_topic(db_session, learner.id, weak.id)).estimate
+    subject_rollup = await mastery.rollup_subject(db_session, learner.id, subject.id)
+    subject_est = subject_rollup.estimate
+    assert subject_rollup.total == 4
+    assert subject_rollup.coverage == 1.0
 
     assert weak_est.ability < subject_est.ability < strong_est.ability
     midpoint = (strong_est.ability + weak_est.ability) / 2

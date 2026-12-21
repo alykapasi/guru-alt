@@ -74,6 +74,18 @@ class LearnerKCState(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     evidence_marked_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), default=None
     )
+    # Inferred evidence (W3): what answers on the components that depend on this one suggest
+    # about it. It moves this *combined* estimate only — `ability`/`uncertainty` above stay
+    # measured-only, and they are what mastery reads, so inferred credit cannot reach a mastery
+    # bar however much of it there is. NULL until something has been inferred: the combined
+    # estimate is then the measured one. Measured answers update both.
+    combined_ability: Mapped[float | None] = mapped_column(default=None)
+    combined_uncertainty: Mapped[float | None] = mapped_column(default=None)
+    inferred_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+    # Running totals of evidence weight, for the cap on inferred weight
+    # (`app.learning.propagation.allowed`).
+    measured_weight: Mapped[float] = mapped_column(default=0.0, server_default=text("0"))
+    inferred_weight: Mapped[float] = mapped_column(default=0.0, server_default=text("0"))
 
 
 class LearningEvent(UUIDPrimaryKeyMixin, Base):

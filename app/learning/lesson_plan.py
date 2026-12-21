@@ -167,7 +167,7 @@ def prerequisite_detour(
                 consecutive_failures=consecutive_failures,
             )
     if consecutive_failures >= min_failures:
-        # The first in prerequisite order: nearest to where they already are.
+        # The first in the order given: the caller ranks the likeliest culprit first (W3).
         return Detour(
             prereq_kc_id=candidates[0],
             blocked_kc_id=blocked_kc_id,

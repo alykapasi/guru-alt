@@ -23,9 +23,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.learning import lesson_plan as engine
-from app.learning import mastery, prerequisites
+from app.learning import mastery, prerequisites, propagation
 from app.learning.placement_inference import KCCandidate
 from app.learning.posterior import seeded_rng
+from app.learning.rollup import KCStatus
 from app.llm import LLMClient
 from app.llm.attribution import metered
 from app.models.knowledge import KC, Subject, Topic
@@ -131,9 +132,7 @@ async def mastered_kc_ids(
     return {
         kc_id
         for kc_id, standing in standings.items()
-        if standing.measured_at is not None
-        and not standing.provisional
-        and standing.current.conservative >= bar
+        if standing.status(bar=bar) is KCStatus.MASTERED
     }
 
 
@@ -874,6 +873,17 @@ async def _prerequisite_detour(
     if not prereq_ids:
         return None  # every remaining route was already declined
 
+    # Likeliest first (W3): the prerequisite that would take most of a failure's blame —
+    # the least certain, scaled by its edge — the way ``propagation.blame`` spreads it.
+    standings = await mastery.kc_standings(session, learner_id, prereq_ids)
+    edge_weight = {edge.prereq_kc_id: edge.weight for edge in edges}
+    prereq_ids.sort(
+        key=lambda kc_id: (
+            -propagation.blame_mass(
+                standings[kc_id].combined.uncertainty, edge_weight.get(kc_id, 1.0)
+            )
+        )
+    )
     names = {kc.id: kc.name for kc in await knowledge_svc.get_kcs(session, prereq_ids)}
     return engine.prerequisite_detour(
         blocked_kc_id=blocked_id,

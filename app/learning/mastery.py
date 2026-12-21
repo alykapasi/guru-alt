@@ -37,7 +37,9 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
-from app.learning import evidence, scheduler, transfer
+from app.learning import evidence, propagation, scheduler, transfer
+from app.learning import prerequisites as prereq_index
+from app.learning import rollup as rollups
 from app.learning.diagnosis import ACTIONABLE, FailureKind
 from app.learning.tracer import (
     DEFAULT_ABILITY,
@@ -45,10 +47,9 @@ from app.learning.tracer import (
     Estimate,
     GlickoEstimator,
     MasteryEstimator,
-    aggregate,
 )
 from app.models.assessment import EvidenceKind, Item
-from app.models.knowledge import KC, Topic
+from app.models.knowledge import KC, KCEdge, Topic
 from app.models.learning import LearnerKCState, LearningEvent
 
 _SECONDS_PER_DAY = 86_400.0
@@ -97,6 +98,12 @@ outside ``ATTEMPT_EVENTS`` and never ``"observation"``, so no evidence reader co
 
 TRANSFER_REVOKED_EVENT = "transfer_revoked"
 """A head start withdrawn because its link was revoked before any answer here (S24)."""
+
+INFERENCE_EVENT = "prerequisite_inference"
+"""Evidence one answer passed to a prerequisite of the component it measured (W3). Tier
+``inferred``: it moves the prerequisite's combined estimate only, and carries the share, the
+weight before and after the cap, and the prior and posterior, so the interface can say why.
+Outside ``ATTEMPT_EVENTS`` and never ``"observation"``, so no evidence reader counts it."""
 
 DEFAULT_ESTIMATOR: MasteryEstimator = GlickoEstimator()
 """The estimator the engine runs today. Swapping it (→ DKT) touches only this binding."""
@@ -215,6 +222,20 @@ def _elapsed_days(last_seen: datetime | None, now: datetime) -> float:
     if last_seen is None:
         return 0.0
     return max((now - last_seen).total_seconds() / _SECONDS_PER_DAY, 0.0)
+
+
+def _combined_of(state: LearnerKCState, now: datetime, estimator: MasteryEstimator) -> Estimate:
+    """The component's combined estimate (W3), measured and inferred evidence together,
+    decayed from whichever came last. The measured estimate while nothing has been inferred."""
+    if state.combined_ability is None or state.combined_uncertainty is None:
+        return estimator.decay(
+            _estimate_of(state), elapsed_days=_elapsed_days(state.last_seen_at, now)
+        )
+    seen = [at for at in (state.last_seen_at, state.inferred_at) if at is not None]
+    return estimator.decay(
+        Estimate(ability=state.combined_ability, uncertainty=state.combined_uncertainty),
+        elapsed_days=_elapsed_days(max(seen) if seen else None, now),
+    )
 
 
 async def _get_or_create_state(
@@ -340,6 +361,25 @@ class KCStanding(BaseModel):
     # A head start not yet confirmed by a run of passes here (S24) — see ``is_provisional``.
     # Every caller of "mastered" must refuse this regardless of what the estimate says.
     provisional: bool = False
+    # Measured and inferred evidence together (W3), decayed to now. What the learner's level
+    # is best guessed at; never what mastery is decided on. Equal to ``current`` until
+    # something has been inferred.
+    combined: Estimate = Estimate()
+    inferred_at: datetime | None = None
+    measured_weight: float = 0.0
+    inferred_weight: float = 0.0
+
+    def status(self, *, bar: float) -> rollups.KCStatus:
+        """Where this component stands. The one place ``mastered`` is decided: measured, not
+        provisional, and the conservative *measured* estimate at the bar. Inferred evidence
+        lives in ``combined``, which this never reads for mastery."""
+        if self.measured_at is None:
+            if self.inferred_at is not None or self.provisional:
+                return rollups.KCStatus.INFERRED
+            return rollups.KCStatus.UNTESTED
+        if self.provisional or self.current.conservative < bar:
+            return rollups.KCStatus.IN_PROGRESS
+        return rollups.KCStatus.MASTERED
 
 
 async def kc_standings(
@@ -376,6 +416,10 @@ async def kc_standings(
             ),
             achieved_at=state.achieved_at,
             provisional=is_provisional(state),
+            combined=_combined_of(state, now, estimator),
+            inferred_at=state.inferred_at,
+            measured_weight=state.measured_weight,
+            inferred_weight=state.inferred_weight,
         )
         for state in states
     }
@@ -547,6 +591,18 @@ async def record_observation(
     # returns before the ability assignment, so a rating is structurally unable to reach the
     # achievement check — the same way it cannot reach `last_seen_at`.
     demonstrated_states: list[LearnerKCState] = []
+    # What this answer passes to the prerequisites of what it measured (W3). Their rows are
+    # locked here, with the tagged ones and in the same ascending order, before any is
+    # written: taking them after the tagged rows would let two answers lock one pair of rows
+    # in opposite orders.
+    upstream: list[propagation.Edge] = []
+    upstream_names: dict[uuid.UUID, str] = {}
+    sources: list[_Source] = []
+    if obs.evidence_kind is not EvidenceKind.SELF_REPORTED:
+        upstream, upstream_names = await _upstream(session, list(obs.kc_weights))
+        await _lock_states(
+            session, obs.learner_id, set(obs.kc_weights) | {e.prereq for e in upstream}
+        )
     # Ascending id, so two multi-component answers take their row locks in the same order and
     # neither can hold a row the other is waiting on (S34).
     for kc_id, raw_w in sorted(obs.kc_weights.items()):
@@ -630,9 +686,29 @@ async def record_observation(
         post = estimator.update(
             decayed, score=kc_outcome, difficulty=obs.difficulty, weight=weight * credit
         )
+        if state.combined_ability is not None:
+            # Measured evidence moves the combined estimate too (W3): it is the measured one
+            # plus what has been inferred, not a second opinion that ignores answers.
+            combined = estimator.update(
+                _combined_of(state, now, estimator),
+                score=kc_outcome,
+                difficulty=obs.difficulty,
+                weight=weight * credit,
+            )
+            state.combined_ability = combined.ability
+            state.combined_uncertainty = combined.uncertainty
         state.ability = post.ability
         state.uncertainty = post.uncertainty
         state.last_seen_at = now
+        state.measured_weight += weight * credit
+        sources.append(
+            _Source(
+                kc_id=kc_id,
+                weight=weight * credit,
+                outcome=kc_outcome,
+                diagnosis=(obs.kc_diagnoses or {}).get(kc_id),
+            )
+        )
         # Advance FSRS retention scheduling for this KC and denormalize the next due date.
         state.fsrs_card, state.due_at = scheduler.review(state.fsrs_card, score=kc_score, now=now)
         session.add(
@@ -698,8 +774,187 @@ async def record_observation(
     await _record_achievements(session, obs.learner_id, demonstrated_states, now=now)
     # Only demonstrated answers: a self-rating is not an unaided demonstration (S56).
     await _mark_evidence(session, obs.learner_id, demonstrated_states, now=now)
+    await _propagate(
+        session,
+        obs.learner_id,
+        sources,
+        upstream,
+        upstream_names,
+        attempt_id=attempt_id,
+        difficulty=obs.difficulty,
+        now=now,
+        estimator=estimator,
+    )
     await session.flush()
     return updated
+
+
+class _Source(BaseModel):
+    """One measured component of an answer, as propagation needs it."""
+
+    kc_id: uuid.UUID
+    weight: float
+    outcome: float
+    diagnosis: dict | None = None
+
+
+async def _upstream(
+    session: AsyncSession, kc_ids: Sequence[uuid.UUID]
+) -> tuple[list[propagation.Edge], dict[uuid.UUID, str]]:
+    """The prerequisite edges within ``propagation.MAX_DEPTH`` levels above ``kc_ids``, and
+    the prerequisites' names, which a grader's named prerequisite is matched against."""
+    edges: list[propagation.Edge] = []
+    names: dict[uuid.UUID, str] = {}
+    seen = set(kc_ids)
+    frontier = set(kc_ids)
+    for _ in range(propagation.MAX_DEPTH):
+        if not frontier:
+            break
+        rows = (
+            await session.execute(
+                select(KCEdge.prereq_kc_id, KCEdge.kc_id, KCEdge.weight, KC.name)
+                .join(KC, KC.id == KCEdge.prereq_kc_id)
+                .where(KCEdge.kc_id.in_(frontier))
+                .order_by(KCEdge.created_at, KCEdge.id)
+            )
+        ).all()
+        frontier = set()
+        for prereq, kc, weight, name in rows:
+            edges.append(propagation.Edge(prereq=prereq, kc=kc, weight=weight))
+            names[prereq] = name
+            if prereq not in seen:
+                seen.add(prereq)
+                frontier.add(prereq)
+    return edges, names
+
+
+async def _lock_states(
+    session: AsyncSession, learner_id: uuid.UUID, kc_ids: Collection[uuid.UUID]
+) -> None:
+    """Lock the learner's existing state rows for ``kc_ids``, in ascending id order (S34)."""
+    if not kc_ids:
+        return
+    await session.execute(
+        select(LearnerKCState.id)
+        .where(LearnerKCState.learner_id == learner_id, LearnerKCState.kc_id.in_(kc_ids))
+        .order_by(LearnerKCState.kc_id)
+        .with_for_update()
+    )
+
+
+def _named_prerequisite(
+    source: _Source, edges: Sequence[propagation.Edge], names: Mapping[uuid.UUID, str]
+) -> uuid.UUID | None:
+    """The direct prerequisite of ``source`` the grader blamed by name, if it names one (S09).
+    Matched the way the planner matches it, loosely by name; a name matching none is ignored."""
+    raw = source.diagnosis
+    if not isinstance(raw, dict) or raw.get("kind") != FailureKind.PREREQUISITE.value:
+        return None
+    named = str(raw.get("prerequisite", "")).strip()
+    if not named:
+        return None
+    direct = [e.prereq for e in edges if e.kc == source.kc_id]
+    index, _ = prereq_index.index_by_name([(str(kc), names.get(kc, "")) for kc in direct])
+    found = index.get(prereq_index.normalise(named))
+    return uuid.UUID(found) if found is not None else None
+
+
+async def _propagate(
+    session: AsyncSession,
+    learner_id: uuid.UUID,
+    sources: Sequence[_Source],
+    edges: Sequence[propagation.Edge],
+    names: Mapping[uuid.UUID, str],
+    *,
+    attempt_id: uuid.UUID,
+    difficulty: float,
+    now: datetime,
+    estimator: MasteryEstimator,
+) -> None:
+    """Pass one answer's evidence to the prerequisites of what it measured (W3).
+
+    Into each prerequisite's *combined* estimate only, under the cap, with one
+    ``prerequisite_inference`` event per prerequisite that moved. A component the answer
+    measured directly is skipped: it has better evidence than an inference about itself.
+    """
+    if not sources or not edges:
+        return
+    tagged = {source.kc_id for source in sources}
+    targets = {edge.prereq for edge in edges} - tagged
+    if not targets:
+        return
+    states = {
+        state.kc_id: state
+        for state in (
+            await session.scalars(
+                select(LearnerKCState).where(
+                    LearnerKCState.learner_id == learner_id, LearnerKCState.kc_id.in_(targets)
+                )
+            )
+        ).all()
+    }
+    uncertainty = {
+        kc: _combined_of(state, now, estimator).uncertainty for kc, state in states.items()
+    }
+    threshold = get_settings().detour_failure_threshold
+    by_source = {source.kc_id: source for source in sources}
+    shares = propagation.strongest(
+        [
+            propagation.success(source.kc_id, source.weight, edges)
+            if source.outcome >= threshold
+            else propagation.blame(
+                source.kc_id,
+                source.weight,
+                edges,
+                uncertainty,
+                named=_named_prerequisite(source, edges, names),
+            )
+            for source in sources
+        ]
+    )
+    for kc_id in sorted(set(shares) - tagged):
+        share = shares[kc_id]
+        state = await _get_or_create_state(session, learner_id, kc_id)
+        applied = propagation.allowed(
+            share.weight, inferred=state.inferred_weight, measured=state.measured_weight
+        )
+        if applied <= 0.0:
+            continue
+        source = by_source[share.source]
+        prior = _combined_of(state, now, estimator)
+        post = estimator.update(prior, score=source.outcome, difficulty=difficulty, weight=applied)
+        state.combined_ability = post.ability
+        state.combined_uncertainty = post.uncertainty
+        state.inferred_at = now
+        state.inferred_weight += applied
+        session.add(
+            LearningEvent(
+                learner_id=learner_id,
+                kc_id=kc_id,
+                event_type=INFERENCE_EVENT,
+                # In the payload, not the column: the column's unique index and every reader
+                # that counts attempts by it mean "an answer at this component".
+                payload={
+                    "source_kc_id": str(share.source),
+                    "source_attempt_id": str(attempt_id),
+                    "direction": share.direction.value,
+                    "depth": share.depth,
+                    "named": share.named,
+                    "score": source.outcome,
+                    "difficulty": difficulty,
+                    "requested_weight": share.weight,
+                    "weight": applied,
+                    "capped": applied < share.weight,
+                    "prior_ability": prior.ability,
+                    "prior_uncertainty": prior.uncertainty,
+                    "posterior_ability": post.ability,
+                    "posterior_uncertainty": post.uncertainty,
+                    "observed_at": now.isoformat(),
+                    "schema_version": EVENT_SCHEMA_VERSION,
+                    "evidence": {"tier": evidence.Tier.INFERRED},
+                },
+            )
+        )
 
 
 async def _confirm_transfers(
@@ -933,6 +1188,9 @@ async def seed_transfer(
     ):
         return None
     target.ability, target.uncertainty = seeded.ability, seeded.uncertainty
+    # Reset the combined estimate onto the new seed (W3); it was built on the prior this
+    # replaces. What was inferred stays counted against the cap.
+    target.combined_ability = target.combined_uncertainty = None
     target.transferred_from_kc_id = source_kc_id
     target.transferred_at = now
     target.transfer_confirmed_at = None
@@ -973,6 +1231,7 @@ async def revoke_transfer(
     if target.transferred_from_kc_id != source_kc_id or target.last_seen_at is not None:
         return False
     target.ability, target.uncertainty = DEFAULT_ABILITY, DEFAULT_UNCERTAINTY
+    target.combined_ability = target.combined_uncertainty = None
     target.transferred_from_kc_id = None
     target.transferred_at = None
     target.transfer_confirmed_at = None
@@ -1478,12 +1737,12 @@ async def rollup_topic(
     *,
     now: datetime | None = None,
     estimator: MasteryEstimator = DEFAULT_ESTIMATOR,
-) -> Estimate:
-    """Aggregate every KC in a topic into one estimate (equal coverage weight per KC)."""
-    now = now or datetime.now(UTC)
+) -> rollups.Rollup:
+    """Roll a topic's components up (equal weight per component), with coverage (W3)."""
     kc_ids = (await session.scalars(select(KC.id).where(KC.topic_id == topic_id))).all()
-    estimates = await estimate_kcs(session, learner_id, kc_ids, now=now, estimator=estimator)
-    return aggregate(list(estimates.values()))
+    standings = await kc_standings(session, learner_id, kc_ids, now=now, estimator=estimator)
+    bar = get_settings().mastery_conservative_bar
+    return rollups.components([(s.current, s.status(bar=bar)) for s in standings.values()])
 
 
 async def rollup_subject(
@@ -1493,12 +1752,10 @@ async def rollup_subject(
     *,
     now: datetime | None = None,
     estimator: MasteryEstimator = DEFAULT_ESTIMATOR,
-) -> Estimate:
-    """Aggregate a subject's topics, weighting each topic by its KC count (coverage)."""
-    now = now or datetime.now(UTC)
-    # Three queries, not three per topic: the whole subject's KCs, then every state row for
-    # them, then the aggregation in memory (S62). The rollup used to re-read each topic's KCs
-    # and each KC's state a second time, having already read both to build the topic estimate.
+) -> rollups.Rollup:
+    """Roll a subject's topics up, each weighted by its number of components, with coverage."""
+    # Two queries, not two per topic: the whole subject's KCs, then every state row for them,
+    # then the aggregation in memory (S62).
     rows = (
         await session.execute(
             select(KC.id, KC.topic_id)
@@ -1509,15 +1766,18 @@ async def rollup_subject(
     kcs_by_topic: dict[uuid.UUID, list[uuid.UUID]] = {}
     for kc_id, topic_id in rows:
         kcs_by_topic.setdefault(topic_id, []).append(kc_id)
-    estimates_by_kc = await estimate_kcs(
+    standings = await kc_standings(
         session, learner_id, [kc_id for kc_id, _ in rows], now=now, estimator=estimator
     )
-    estimates: list[Estimate] = []
-    weights: list[float] = []
-    for kc_ids in kcs_by_topic.values():
-        estimates.append(aggregate([estimates_by_kc[kc_id] for kc_id in kc_ids]))
-        weights.append(float(len(kc_ids)))
-    return aggregate(estimates, weights)
+    bar = get_settings().mastery_conservative_bar
+    return rollups.nodes(
+        [
+            rollups.components(
+                [(standings[k].current, standings[k].status(bar=bar)) for k in kc_ids]
+            )
+            for kc_ids in kcs_by_topic.values()
+        ]
+    )
 
 
 @runtime_checkable
