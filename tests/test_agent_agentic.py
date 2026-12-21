@@ -161,9 +161,10 @@ async def test_run_agentic_turn_persists_turn_and_logs_call(db_session: AsyncSes
     assert events[-1].type == "done"
     assert events[-1].detail == ""
 
+    # By role: `created_at` is the transaction's clock, the same for every row a test writes.
     messages = (
         await db_session.scalars(
-            select(Message).where(Message.conversation_id == conv.id).order_by(Message.created_at)
+            select(Message).where(Message.conversation_id == conv.id).order_by(Message.role.desc())
         )
     ).all()
     # Only the user message and the final assistant reply persist — no intermediate

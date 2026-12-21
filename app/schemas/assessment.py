@@ -84,6 +84,21 @@ class KCEstimateRead(BaseModel):
     uncertainty: float
 
 
+class ProbeOfferRead(BaseModel):
+    """Guru's offer, after a failed answer, to check the likeliest prerequisite (W3/W4).
+
+    ``auto`` means it is already running because the learner switched that on: open the probe
+    with ``POST /probe-offers/{offer_id}`` and ``accept``. ``offer_auto_switch`` asks the
+    learner, once, whether Guru should run such checks without asking.
+    """
+
+    offer_id: uuid.UUID
+    kc_id: uuid.UUID
+    kc_name: str
+    auto: bool
+    offer_auto_switch: bool
+
+
 class TestOutRead(BaseModel):
     """Where a test-out stands after an answer (W5)."""
 
@@ -123,6 +138,9 @@ class GradeRead(BaseModel):
     # Why each component fell short (S09). Empty for deterministic grading, which knows the
     # answer was wrong and nothing about why.
     diagnoses: dict[uuid.UUID, Diagnosis] = Field(default_factory=dict)
+    # An offer to check a prerequisite this failure may be down to (W3/W4). None after a pass,
+    # a self-rating, or when nothing upstream is left to suspect.
+    probe: ProbeOfferRead | None = None
     # Set when the question was part of a test-out (W5).
     test_out: TestOutRead | None = None
 
@@ -146,4 +164,16 @@ class ReviewItemRead(BaseModel):
     kind: Literal["review", "retention_check", "transfer_check"] = "review"
     """``retention_check`` — a delayed independent check of retention (S14): an unseen written
     question, answered without help."""
+    item: ItemRead | None = None
+
+
+class ProbeDecisionSubmit(BaseModel):
+    decision: Literal["accept", "decline"]
+
+
+class ProbeDecisionRead(BaseModel):
+    """The prerequisite and, on accept, the question that checks it (None when declined, or
+    when nothing answerable exists for it)."""
+
+    kc_id: uuid.UUID
     item: ItemRead | None = None

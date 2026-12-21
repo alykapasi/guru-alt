@@ -304,7 +304,7 @@ async def test_new_evidence_the_model_would_not_see_costs_no_model_call(
     learner = await _learner(db_session)
     conv = await _conversation(db_session, learner)
     await _say(db_session, conv, "I love astronomy and chess.", at=_t(0))
-    llm = fake_llm_client('{"interests": ["astronomy"]}')
+    llm = fake_llm_client('{"interests": [{"topic": "astronomy", "messages": [1]}]}')
     await profile_svc.refresh_profile(db_session, learner.id, llm)
     calls = await _llm_calls(db_session, learner.id)
     assert calls >= 1  # interests ran
@@ -320,7 +320,7 @@ async def test_a_changed_sample_is_judged_again(db_session: AsyncSession) -> Non
     learner = await _learner(db_session)
     conv = await _conversation(db_session, learner)
     await _say(db_session, conv, "I love astronomy.", at=_t(0))
-    llm = fake_llm_client('{"interests": ["astronomy"]}')
+    llm = fake_llm_client('{"interests": [{"topic": "astronomy", "messages": [1]}]}')
     await profile_svc.refresh_profile(db_session, learner.id, llm)
     calls = await _llm_calls(db_session, learner.id)
 
@@ -336,7 +336,7 @@ async def test_force_judges_again_even_when_the_sample_is_unchanged(
     learner = await _learner(db_session)
     conv = await _conversation(db_session, learner)
     await _say(db_session, conv, "I love astronomy.", at=_t(0))
-    llm = fake_llm_client('{"interests": ["astronomy"]}')
+    llm = fake_llm_client('{"interests": [{"topic": "astronomy", "messages": [1]}]}')
     await profile_svc.refresh_profile(db_session, learner.id, llm)
     calls = await _llm_calls(db_session, learner.id)
 

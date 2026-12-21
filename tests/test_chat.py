@@ -127,12 +127,13 @@ async def test_chat_streams_and_persists(
     assert len(done) == 1
     assert done[0]["usage"]["output_tokens"] == len(REPLY.split())
 
-    # Both turns persisted, in order.
+    # Both turns persisted.
+    # By role: `created_at` is the transaction's clock, the same for every row a test writes.
     messages = (
         await db_session.scalars(
             select(Message)
             .where(Message.conversation_id == uuid.UUID(conversation_id))
-            .order_by(Message.created_at)
+            .order_by(Message.role.desc())
         )
     ).all()
     assert [m.role for m in messages] == ["user", "assistant"]
@@ -801,7 +802,7 @@ async def test_tutor_turn_cites_retrieved_materials(
         await db_session.scalars(
             select(Message)
             .where(Message.conversation_id == uuid.UUID(conversation_id))
-            .order_by(Message.created_at)
+            .order_by(Message.role.desc())
         )
     ).all()
     assert messages[1].citations == done["citations"]

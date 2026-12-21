@@ -4,6 +4,11 @@ A catalog in code, like the profile's dimension catalog: adding a setting needs 
 An explicit setting *pins* its parameter — inference keeps computing and showing its own value,
 but stops steering. ``auto`` means "adapt to me", which is also what an unset key resolves to.
 
+Every setting here is a **tolerance**: how the learner wants to be taught ("fewer hints", "no
+detours without asking"), and it always wins. A claim about what *works* for them ("short
+answers help me remember", "I like Guru to lead") is not a setting: it is a stated claim
+(``app.learning.claims``), a starting guess that their outcomes can overturn (W4, V20).
+
 Only these fixed strings ever reach a prompt. A setting is chosen from a list, so nothing a
 learner types can be quoted back to a model as an instruction.
 """
@@ -40,6 +45,9 @@ CATALOG: dict[str, PreferenceSpec] = {
         ),
         PreferenceSpec("hints", (AUTO, "fewer", "some", "more"), AUTO, "Hints"),
         PreferenceSpec("pace", (AUTO, "brisk", "standard", "unhurried"), AUTO, "Pace"),
+        # Whether Guru may check a likely gap without asking first (W3/W4). Off: it offers.
+        # Never switched on by inference; Guru may only offer the switch.
+        PreferenceSpec("auto_probe", ("off", "on"), "off", "Checking a likely gap"),
     )
 }
 

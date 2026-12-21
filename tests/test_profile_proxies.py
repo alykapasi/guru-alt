@@ -39,8 +39,11 @@ def test_no_dimension_is_named_as_a_trait_it_does_not_measure() -> None:
     assert {
         "message_writing_complexity",
         "within_session_accuracy_drift",
-        "score_by_format",
+        "format_beliefs",
     } <= keys
+    # Removed in W4: format_beliefs replaced it, and a higher score was never evidence that a
+    # format teaches better.
+    assert "score_by_format" not in keys
 
 
 def test_a_dimension_no_longer_in_the_catalog_still_renders() -> None:

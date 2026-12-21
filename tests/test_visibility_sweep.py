@@ -914,6 +914,7 @@ _NOT_GRAPH_IDS = frozenset(
         "memory_id",  # a learner memory row id
         "example_id",  # an evaluation example row id (admin-only, S59)
         "skip",  # evaluation example ids passed over in the review tab (admin-only, S59)
+        "offer_id",  # a probe offer (an event row id), checked against its learner (W4)
     }
 )
 

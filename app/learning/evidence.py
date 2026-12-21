@@ -38,7 +38,8 @@ class Tier(StrEnum):
     """Carried over from evidence elsewhere: a linked concept's head start, or what an answer
     on a dependent component suggests about its prerequisites (W3)."""
     SELF_REPORTED = "self_reported"
-    """The learner's own account: a flashcard self-rating, or a described background."""
+    """The learner's own account: a flashcard self-rating, a described background, or what they
+    said about how they learn (W4), which seeds a profile belief and never touches mastery."""
 
 
 TIER_BY_EVENT: Mapping[str, Tier] = MappingProxyType(
@@ -48,6 +49,7 @@ TIER_BY_EVENT: Mapping[str, Tier] = MappingProxyType(
         "placement_seed": Tier.SELF_REPORTED,
         "transfer_seed": Tier.INFERRED,
         "prerequisite_inference": Tier.INFERRED,
+        "stated_claim": Tier.SELF_REPORTED,
     }
 )
 """The tier of each kind of evidence event. Events written before event schema 6 carry no tier

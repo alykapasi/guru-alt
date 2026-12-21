@@ -36,6 +36,7 @@ async def test_nothing_set_resolves_to_the_defaults(db_session: AsyncSession) ->
         "note_format": ("auto", "default"),
         "hints": ("auto", "default"),
         "pace": ("auto", "default"),
+        "auto_probe": ("off", "default"),
     }
 
 

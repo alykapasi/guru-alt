@@ -91,7 +91,7 @@ named in the "Hand-off" column and tracked under that ID.
 | ID | Item | What closed it | Hand-off | Evidence |
 | --- | --- | --- | --- | --- |
 | S01 | Goal-specific achievement | Mastery = ability − 2·uncertainty ≥ 0.5 on measured evidence; achievement recorded per component and kept; goal status reports closed / meets target / achieved / stale. | S18 | [Goal-policy design](superpowers/specs/2026-09-22-goal-policy-design.md) |
-| S02 | Explicit learner preferences | Five settings, global + subject overrides, pin their parameter in every mode from the next turn; inferred values shown beside them. | — | [Preferences](../app/services/preferences.py) |
+| S02 | Explicit learner preferences | Five settings (plus `auto_probe` consent, W4), global + subject overrides, pin their parameter in every mode from the next turn; inferred values shown beside them. | — | [Preferences](../app/services/preferences.py) |
 | S09 | Per-component diagnosis | Diagnoses, recurrent patterns, feedback moves, failed-review escalation. | S18, S59 | [Diagnosis](../app/learning/diagnosis.py) |
 | S10 | Component evidence and rubrics | Per-component grading, generated rubrics, component scores. | — | [Rubric grading](../app/learning/rubric_grading.py) |
 | S11 | Learner-controlled detours | Exploration proposes, guided may take; ends on mastery or disproval (three unassisted passes). | — | [Guidance design](superpowers/specs/2026-09-24-guidance-design.md) |

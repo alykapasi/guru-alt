@@ -403,8 +403,7 @@ After changing any response schema, regenerate the frontend's API types, or the 
 against a contract the server no longer serves:
 
 ```bash
-uv run python -c "import json; from app.main import app; json.dump(app.openapi(), open('/tmp/openapi.json','w'))"
-npx -y openapi-typescript@7.13.0 /tmp/openapi.json -o frontend/src/api/schema.d.ts
+uv run poe api-types
 ```
 
 `openapi-typescript` is fetched per-run rather than installed: it declares a peer dependency on

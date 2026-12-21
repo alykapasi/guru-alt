@@ -155,7 +155,10 @@ See MASTERPLAN §7 for the full decision table + rationale. The load-bearing one
   overrides, resolved in one place (`app/services/preferences.py`) and applied when
   instructions are assembled, so a change reaches the next turn (in guided practice, the next
   question). Inferred values are still
-  computed and shown beside the setting; only catalog strings ever reach a prompt.
+  computed and shown beside the setting; only catalog strings ever reach a prompt. A sixth,
+  `auto_probe` (off by default), is consent rather than a teaching parameter: whether Guru may
+  check a likely prerequisite gap without asking first (W4). A stated claim ("quizzes help
+  me") is evidence the profile weighs, never a setting, and the learner's results can overturn it.
 - **Background work runs when things go quiet** (S43) — memory write-back and profile refresh
   are queued by a worker sweep (`app/services/refresh_schedule.py`) for conversations and
   learners with unread evidence and no activity for 20 minutes; due-ness is derived from the

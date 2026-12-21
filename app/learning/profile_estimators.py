@@ -9,10 +9,11 @@ to this list only, never a migration (see ``app/models/profile.py``).
 
 import hashlib
 import json
+import math
 import statistics
 import uuid
 from collections import Counter
-from collections.abc import Awaitable, Callable, Iterable, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
@@ -23,19 +24,24 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.config import get_settings
-from app.learning import evidence
+from app.learning import claims as stated
+from app.learning import evidence, mastery
 from app.learning.format_retention import (
     Attempt,
+    FormatUpdate,
     delayed_updates,
     format_outcome,
     retained_beliefs,
 )
-from app.learning.posterior import Beta
+from app.learning.lesson_plan import pace_trend
+from app.learning.posterior import Belief, Beta, Dirichlet, NormalGamma, age_weight, to_json
+from app.learning.preferences import AUTO, CATALOG
 from app.llm import ChatMessage, ChatRole, LLMClient, ModelRole, Usage
 from app.models.assessment import Item, ItemType
 from app.models.chat import Conversation, Message
 from app.models.learning import LearningEvent
 from app.models.note import Note
+from app.models.preference import LearnerPreference
 
 PROFILE_LLM_ROLE = ModelRole.FAST
 """Every LLM-backed profile estimator is a cheap classification task — the FAST tier."""
@@ -46,10 +52,29 @@ Source = Literal["behavioral", "self_report"]
 
 @dataclass(frozen=True)
 class DimensionEstimate:
-    """One estimator's output: a JSON-serializable value plus its uncertainty."""
+    """One estimator's output: a JSON-serializable value, its uncertainty, and the beliefs
+    behind it (W4), by name.
+
+    ``value`` is what was observed, as the dimension's ``observation`` describes it. The
+    beliefs are the aged posterior over the same evidence: the uncertainty always comes from
+    them, never from a count of answers, and the planner draws from them."""
 
     value: Any
     uncertainty: float
+    belief: dict[str, Any] | None = None
+
+
+def _estimate(
+    value: Any, beliefs: Mapping[str, Belief], uncertainty: float | None = None
+) -> DimensionEstimate:
+    """A value with its beliefs; the uncertainty is theirs, averaged, unless one is named."""
+    if uncertainty is None:
+        uncertainty = statistics.mean(b.uncertainty for b in beliefs.values())
+    return DimensionEstimate(
+        value=value,
+        uncertainty=round(uncertainty, 4),
+        belief={name: to_json(b) for name, b in beliefs.items()},
+    )
 
 
 @dataclass(frozen=True)
@@ -68,6 +93,17 @@ class EstimatorContext:
     events: Sequence[LearningEvent]
     messages: Sequence[Message]
     llm: LLMClient
+    # When the refresh runs, and when the learner started each subject: evidence ages by
+    # both (W4). ``None`` means now.
+    now: datetime | None = None
+    subject_starts: Sequence[datetime] = ()
+
+    def weight(self, at: datetime | None) -> float:
+        """How much evidence from ``at`` still counts; in full when its time is unknown."""
+        if at is None:
+            return 1.0
+        now = _utc(self.now or datetime.now(UTC))
+        return age_weight(_utc(at), now, [_utc(s) for s in self.subject_starts])
 
 
 EstimatorFn = Callable[[EstimatorContext], Awaitable[tuple[DimensionEstimate | None, Usage]]]
@@ -112,10 +148,8 @@ class DimensionSpec:
     reads_messages: bool = False
 
 
-def _uncertainty(n: int, *, floor: float = 0.15) -> float:
-    """Shrink uncertainty as evidence accumulates. Same v1-heuristic spirit as placement's
-    ability/uncertainty mapping — not calibrated, revisit once real data exists."""
-    return max(floor, 1.0 / (1.0 + 0.3 * n))
+def _utc(at: datetime) -> datetime:
+    return at.replace(tzinfo=UTC) if at.tzinfo is None else at.astimezone(UTC)
 
 
 def _cluster_sessions(
@@ -168,6 +202,11 @@ def _observations(events: Sequence[LearningEvent]) -> list[LearningEvent]:
 
 PACE_MIN_EVENTS = 3
 OPTIMAL_CHALLENGE_MIN_EVENTS = 3
+OPTIMAL_CHALLENGE_FALLBACK_WEIGHT = 0.5
+DIFFICULTY_SCALE = 1.0
+"""Item difficulty is a logit; a plausible spread of one."""
+DRIFT_SCALE = 0.3
+"""A session's change in score; a plausible spread of 0.3."""
 COGNITIVE_LOAD_MIN_SESSION_EVENTS = 4
 ERROR_TYPE_MIN_INCORRECT = 3
 ERROR_TYPE_MAX_SAMPLE = 10
@@ -185,25 +224,33 @@ _ERROR_TYPE_SYSTEM_PROMPT = (
 )
 
 
+PACE_PRIOR_SECONDS = 30.0
+PACE_LOG_SCALE = 1.0
+"""Answer times are compared as logarithms: a plausible spread of about a factor of e."""
+
+
 async def _estimate_pace(ctx: EstimatorContext) -> tuple[DimensionEstimate | None, Usage]:
-    seconds = [
-        e.payload["latency_ms"] / 1000.0
+    timed = [
+        (e, e.payload["latency_ms"] / 1000.0)
         for e in _observations(ctx.events)
         if isinstance(e.payload.get("latency_ms"), int | float)
     ]
-    if len(seconds) < PACE_MIN_EVENTS:
+    if len(timed) < PACE_MIN_EVENTS:
         return None, Usage()
-    mid = len(seconds) // 2
-    first_med = statistics.median(seconds[:mid])
-    second_med = statistics.median(seconds[mid:])
-    if second_med < first_med * 0.9:
-        trend = "speeding_up"
-    elif second_med > first_med * 1.1:
-        trend = "slowing_down"
-    else:
-        trend = "stable"
-    value = {"median_seconds": round(statistics.median(seconds), 1), "trend": trend}
-    return DimensionEstimate(value=value, uncertainty=_uncertainty(len(seconds))), Usage()
+    mid = len(timed) // 2
+    prior = NormalGamma.prior(math.log(PACE_PRIOR_SECONDS), PACE_LOG_SCALE)
+    early, late = prior, prior
+    for i, (e, seconds) in enumerate(timed):
+        x, w = math.log(max(seconds, 0.1)), ctx.weight(e.created_at)
+        if i < mid:
+            early = early.observe(x, w)
+        else:
+            late = late.observe(x, w)
+    value = {
+        "median_seconds": round(statistics.median(s for _, s in timed), 1),
+        "trend": pace_trend(early.mean, late.mean),
+    }
+    return _estimate(value, {"early": early, "late": late}), Usage()
 
 
 async def _estimate_optimal_challenge(
@@ -213,13 +260,20 @@ async def _estimate_optimal_challenge(
     if len(graded) < OPTIMAL_CHALLENGE_MIN_EVENTS:
         return None, Usage()
     band = [e for e in graded if 0.4 <= e.payload.get("score", 0.0) <= 0.8]
-    if len(band) >= OPTIMAL_CHALLENGE_MIN_EVENTS:
-        difficulty = statistics.mean(e.payload.get("difficulty", 0.0) for e in band)
-        uncertainty = _uncertainty(len(band))
-    else:
-        difficulty = statistics.mean(e.payload.get("difficulty", 0.0) for e in graded)
-        uncertainty = min(1.0, _uncertainty(len(graded)) + 0.2)  # fallback: wider uncertainty
-    return DimensionEstimate(value=round(difficulty, 2), uncertainty=uncertainty), Usage()
+    # Too few in the band: every answer stands in, each counting for less, so the belief is
+    # wider than one built from the band itself.
+    used, discount = (
+        (band, 1.0)
+        if len(band) >= OPTIMAL_CHALLENGE_MIN_EVENTS
+        else (graded, OPTIMAL_CHALLENGE_FALLBACK_WEIGHT)
+    )
+    belief = NormalGamma.prior(0.0, DIFFICULTY_SCALE)
+    for e in used:
+        belief = belief.observe(
+            float(e.payload.get("difficulty", 0.0)), discount * ctx.weight(e.created_at)
+        )
+    value = round(statistics.mean(float(e.payload.get("difficulty", 0.0)) for e in used), 2)
+    return _estimate(value, {"difficulty": belief}), Usage()
 
 
 async def _estimate_within_session_accuracy_drift(
@@ -228,18 +282,18 @@ async def _estimate_within_session_accuracy_drift(
     sessions = _cluster_sessions(
         _observations(ctx.events), gap_minutes=get_settings().profile_session_gap_minutes
     )
-    deltas = []
+    belief, deltas = NormalGamma.prior(0.0, DRIFT_SCALE), []
     for session_events in sessions:
         if len(session_events) < COGNITIVE_LOAD_MIN_SESSION_EVENTS:
             continue
         mid = len(session_events) // 2
         first_acc = statistics.mean(e.payload.get("score", 0.0) for e in session_events[:mid])
         second_acc = statistics.mean(e.payload.get("score", 0.0) for e in session_events[mid:])
-        deltas.append(second_acc - first_acc)
+        deltas.append(float(second_acc - first_acc))
+        belief = belief.observe(deltas[-1], ctx.weight(session_events[-1].created_at))
     if not deltas:
         return None, Usage()
-    value = round(statistics.mean(deltas), 3)
-    return DimensionEstimate(value=value, uncertainty=_uncertainty(len(deltas))), Usage()
+    return _estimate(round(statistics.mean(deltas), 3), {"drift": belief}), Usage()
 
 
 def _describe_answer(item: Item, response: dict | None) -> str:
@@ -277,26 +331,25 @@ def _build_error_type_prompt(candidates: Sequence[tuple[LearningEvent, Item]]) -
     return f"Incorrect attempts:\n{numbered}"
 
 
-def _parse_error_types(content: str, n_candidates: int) -> dict[str, int]:
-    counts = dict.fromkeys(_ERROR_TYPES, 0)
+def _parse_error_types(content: str, n_candidates: int) -> dict[int, str]:
+    """``{item number: type}`` for each well-formed classification, first one per item."""
+    labels: dict[int, str] = {}
     try:
         raw = json.loads(_extract_json(content))["classifications"]
     except (json.JSONDecodeError, KeyError, TypeError, ValueError):
-        return counts
+        return labels
     if not isinstance(raw, list):
-        return counts
-    seen: set[int] = set()
+        return labels
     for entry in raw:
         try:
             index = int(entry["item"])
             label = str(entry["type"])
         except (KeyError, TypeError, ValueError):
             continue
-        if not 1 <= index <= n_candidates or label not in _ERROR_TYPES or index in seen:
+        if not 1 <= index <= n_candidates or label not in _ERROR_TYPES or index in labels:
             continue
-        seen.add(index)
-        counts[label] += 1
-    return counts
+        labels[index] = label
+    return labels
 
 
 def _extract_json(content: str) -> str:
@@ -348,30 +401,39 @@ async def _estimate_error_type(
         max_tokens=512,
         json_output=True,
     )
-    counts = _parse_error_types(completion.content, len(candidates))
-    total = sum(counts.values())
-    if total == 0:
+    labels = _parse_error_types(completion.content, len(candidates))
+    if not labels:
         return None, completion.usage
-    distribution = {k: round(v / total, 2) for k, v in counts.items()}
-    return DimensionEstimate(value=distribution, uncertainty=_uncertainty(total)), completion.usage
+    belief = Dirichlet.prior(_ERROR_TYPES)
+    for index, label in labels.items():
+        belief = belief.observe(label, ctx.weight(candidates[index - 1][0].created_at))
+    counts = Counter(labels.values())
+    distribution = {k: round(counts[k] / len(labels), 2) for k in _ERROR_TYPES}
+    return _estimate(distribution, {"error_type": belief}), completion.usage
 
 
 # --- Metacognition & self-regulation ---------------------------------------
 
 HELP_SEEKING_MIN_EVENTS = 3
 PERSISTENCE_MIN_ITEMS = 2
+HINTS_PRIOR, HINTS_SCALE = 1.0, 1.0
+"""Hints per answer: centred on one, a plausible spread of one."""
+
+
+def _flat() -> Beta:
+    """A rate with no starting guess: every share equally plausible."""
+    return Beta(1.0, 1.0)
 
 
 async def _estimate_help_seeking(ctx: EstimatorContext) -> tuple[DimensionEstimate | None, Usage]:
-    hints = [
-        e.payload["hints_used"]
-        for e in _observations(ctx.events)
-        if isinstance(e.payload.get("hints_used"), int)
-    ]
-    if len(hints) < HELP_SEEKING_MIN_EVENTS:
+    hinted = [e for e in _observations(ctx.events) if isinstance(e.payload.get("hints_used"), int)]
+    if len(hinted) < HELP_SEEKING_MIN_EVENTS:
         return None, Usage()
-    value = round(statistics.mean(hints), 2)
-    return DimensionEstimate(value=value, uncertainty=_uncertainty(len(hints))), Usage()
+    belief = NormalGamma.prior(HINTS_PRIOR, HINTS_SCALE)
+    for e in hinted:
+        belief = belief.observe(float(e.payload["hints_used"]), ctx.weight(e.created_at))
+    value = round(statistics.mean(e.payload["hints_used"] for e in hinted), 2)
+    return _estimate(value, {"hints": belief}), Usage()
 
 
 async def _estimate_persistence(ctx: EstimatorContext) -> tuple[DimensionEstimate | None, Usage]:
@@ -390,13 +452,12 @@ async def _estimate_persistence(ctx: EstimatorContext) -> tuple[DimensionEstimat
     ]
     if len(qualifying) < PERSISTENCE_MIN_ITEMS:
         return None, Usage()
-    bounced = sum(
-        1
-        for attempts in qualifying
-        if any(a.payload.get("score", 0.0) >= 0.5 for a in attempts[1:])
-    )
-    value = round(bounced / len(qualifying), 2)
-    return DimensionEstimate(value=value, uncertainty=_uncertainty(len(qualifying))), Usage()
+    belief, bounced = _flat(), 0
+    for attempts in qualifying:
+        came_back = any(a.payload.get("score", 0.0) >= 0.5 for a in attempts[1:])
+        bounced += came_back
+        belief = belief.observe(1.0 if came_back else 0.0, ctx.weight(attempts[-1].created_at))
+    return _estimate(round(bounced / len(qualifying), 2), {"persistence": belief}), Usage()
 
 
 # --- Motivation & affect ----------------------------------------------------
@@ -405,11 +466,11 @@ ENGAGEMENT_MIN_SESSION_EVENTS = 3
 GOAL_ORIENTATIONS = ("mastery", "performance")
 
 _GOAL_ORIENTATION_SYSTEM_PROMPT = (
-    "A learner stated one or more goals for what they want to learn. Classify their "
-    'predominant orientation: "mastery" (focused on understanding and skill for its own '
-    'sake) or "performance" (focused on grades, scores, or proving ability to others). '
-    'Respond with ONLY a JSON object {"orientation": "mastery"|"performance", "confidence": '
-    "<0.0-1.0>} and nothing else."
+    "A learner stated one or more goals for what they want to learn, given as a numbered "
+    'list. Classify each goal\'s orientation: "mastery" (focused on understanding and skill '
+    'for its own sake) or "performance" (focused on grades, scores, or proving ability to '
+    'others). Respond with ONLY a JSON object {"goals": [{"goal": <number>, "orientation": '
+    '"mastery"|"performance", "confidence": <0.0-1.0>}]} and nothing else.'
 )
 
 
@@ -430,38 +491,46 @@ async def _estimate_engagement(ctx: EstimatorContext) -> tuple[DimensionEstimate
         else:
             current = 0
     value = round(1.0 - min(1.0, longest_streak / len(latest)), 2)
-    return DimensionEstimate(value=value, uncertainty=_uncertainty(len(latest))), Usage()
+    # One session only, so no aging: each answer either sat in the longest wrong run or not.
+    belief = Beta(1.0 + len(latest) - longest_streak, 1.0 + longest_streak)
+    return _estimate(value, {"engagement": belief}), Usage()
 
 
-def _parse_goal_orientation(content: str) -> dict[str, Any] | None:
+def _parse_goal_orientation(content: str, n_goals: int) -> dict[int, float]:
+    """``{goal number: how mastery-oriented, 0..1}``: the confidence, flipped for a
+    performance goal. First answer per goal; anything malformed is skipped."""
+    readings: dict[int, float] = {}
     try:
-        data = json.loads(_extract_json(content))
-        orientation = str(data["orientation"])
-        confidence = float(data.get("confidence", 0.5))
+        raw = json.loads(_extract_json(content))["goals"]
     except (json.JSONDecodeError, KeyError, TypeError, ValueError):
-        return None
-    if orientation not in GOAL_ORIENTATIONS:
-        return None
-    return {"orientation": orientation, "confidence": max(0.0, min(1.0, confidence))}
+        return readings
+    if not isinstance(raw, list):
+        return readings
+    for entry in raw:
+        try:
+            index = int(entry["goal"])
+            orientation = str(entry["orientation"])
+            confidence = max(0.0, min(1.0, float(entry.get("confidence", 0.5))))
+        except (KeyError, TypeError, ValueError, AttributeError):
+            continue
+        if not 1 <= index <= n_goals or orientation not in GOAL_ORIENTATIONS or index in readings:
+            continue
+        readings[index] = confidence if orientation == "mastery" else 1.0 - confidence
+    return readings
 
 
-async def _recent_goals(ctx: EstimatorContext) -> list[str]:
-    return [
-        g
-        for g in (
-            await ctx.session.scalars(
-                select(Conversation.goal)
-                .where(Conversation.learner_id == ctx.learner_id, Conversation.goal.is_not(None))
-                .order_by(Conversation.created_at.desc())
-                .limit(5)
-            )
-        ).all()
-        if g
-    ]
+async def _recent_goals(ctx: EstimatorContext) -> list[tuple[str, datetime]]:
+    rows = await ctx.session.execute(
+        select(Conversation.goal, Conversation.created_at)
+        .where(Conversation.learner_id == ctx.learner_id, Conversation.goal.is_not(None))
+        .order_by(Conversation.created_at.desc())
+        .limit(5)
+    )
+    return [(goal, at) for goal, at in rows.all() if goal]
 
 
 async def _fingerprint_goal_orientation(ctx: EstimatorContext) -> str | None:
-    return _digest(await _recent_goals(ctx))
+    return _digest(goal for goal, _ in await _recent_goals(ctx))
 
 
 async def _estimate_goal_orientation(
@@ -470,19 +539,29 @@ async def _estimate_goal_orientation(
     goals = await _recent_goals(ctx)
     if not goals:
         return None, Usage()
-    prompt = "Learner's stated goals:\n" + "\n".join(f"- {g}" for g in goals)
+    prompt = "Learner's stated goals:\n" + "\n".join(
+        f"{i}. {goal}" for i, (goal, _) in enumerate(goals, start=1)
+    )
     completion = await ctx.llm.complete(
         PROFILE_LLM_ROLE,
         [ChatMessage(role=ChatRole.USER, content=prompt)],
         system=_GOAL_ORIENTATION_SYSTEM_PROMPT,
-        max_tokens=128,
+        max_tokens=256,
         json_output=True,
     )
-    parsed = _parse_goal_orientation(completion.content)
-    if parsed is None:
+    readings = _parse_goal_orientation(completion.content, len(goals))
+    if not readings:
         return None, completion.usage
-    uncertainty = max(0.15, 1.0 - parsed["confidence"])
-    return DimensionEstimate(value=parsed, uncertainty=uncertainty), completion.usage
+    # Each goal is one outcome, read at the model's confidence: goals that agree settle it,
+    # goals that pull both ways leave it wide.
+    belief = _flat()
+    for index, leaning in readings.items():
+        belief = belief.observe(leaning, ctx.weight(goals[index - 1][1]))
+    value = {
+        "orientation": "mastery" if belief.mean >= 0.5 else "performance",
+        "confidence": round(max(belief.mean, 1.0 - belief.mean), 2),
+    }
+    return _estimate(value, {"orientation": belief}), completion.usage
 
 
 # --- Context & preferences --------------------------------------------------
@@ -491,31 +570,47 @@ INTERESTS_MAX_MESSAGES = 20
 INTERESTS_MAX_CHARS_PER_MESSAGE = 500
 INTERESTS_MAX_TAGS = 5
 READING_LEVEL_MIN_WORDS = 30
+WRITING_MIN_WORDS_PER_MESSAGE = 5
+"""A shorter message has no sentence worth grading."""
+WRITING_PRIOR_GRADE, WRITING_GRADE_SCALE = 8.0, 4.0
+SESSION_PRIOR_MINUTES = 20.0
+SESSION_LOG_SCALE = 1.0
 SESSION_LOGISTICS_MIN_SESSIONS = 2
 FORMAT_EFFECTIVENESS_MIN_TYPES = 2
 FORMAT_EFFECTIVENESS_MIN_PER_TYPE = 3
 
 _INTERESTS_SYSTEM_PROMPT = (
-    "A learner's own chat messages are shown below. Extract up to 5 short topics or "
-    "interests that could be used to pick relatable examples and analogies when teaching "
-    'them (e.g. "basketball", "cooking", "video games"). Only include things the messages '
-    "actually give evidence for — do not guess. Respond with ONLY a JSON object "
-    '{"interests": ["<topic>", ...]} and nothing else. If nothing applies, return an empty list.'
+    "A learner's own chat messages are shown below as a numbered list. Extract up to 5 short "
+    "topics or interests that could be used to pick relatable examples and analogies when "
+    'teaching them (e.g. "basketball", "cooking", "video games"), each with the numbers of '
+    "the messages that give evidence for it. Only include things the messages actually give "
+    'evidence for — do not guess. Respond with ONLY a JSON object {"interests": [{"topic": '
+    '"<topic>", "messages": [<number>, ...]}]} and nothing else. If nothing applies, return '
+    "an empty list."
 )
 
 
-def _parse_interests(content: str) -> list[str]:
+def _parse_interests(content: str, n_messages: int) -> dict[str, set[int]]:
+    """``{topic: message numbers supporting it}``. A topic no message supports is dropped:
+    the belief about it would rest on nothing the learner wrote."""
     try:
         raw = json.loads(_extract_json(content))["interests"]
     except (json.JSONDecodeError, KeyError, TypeError, ValueError):
-        return []
+        return {}
     if not isinstance(raw, list):
-        return []
-    tags: list[str] = []
-    for item in raw:
-        text = str(item).strip()
-        if text and text not in tags:
-            tags.append(text)
+        return {}
+    tags: dict[str, set[int]] = {}
+    for entry in raw:
+        if not isinstance(entry, dict) or not isinstance(entry.get("messages"), list):
+            continue
+        topic = str(entry.get("topic", "")).strip()
+        support = {
+            int(n)
+            for n in entry["messages"]
+            if isinstance(n, int) and not isinstance(n, bool) and 1 <= n <= n_messages
+        }
+        if topic and support and topic not in tags:
+            tags[topic] = support
         if len(tags) >= INTERESTS_MAX_TAGS:
             break
     return tags
@@ -530,24 +625,31 @@ async def _fingerprint_interests(ctx: EstimatorContext) -> str | None:
 
 
 async def _estimate_interests(ctx: EstimatorContext) -> tuple[DimensionEstimate | None, Usage]:
-    sample = [m.content for m in _interest_sample(ctx)]
+    sample = _interest_sample(ctx)
     if not sample:
         return None, Usage()
-    text = "\n".join(m[:INTERESTS_MAX_CHARS_PER_MESSAGE] for m in sample)
+    text = "\n".join(
+        f"{i}. {m.content[:INTERESTS_MAX_CHARS_PER_MESSAGE]}" for i, m in enumerate(sample, 1)
+    )
     completion = await ctx.llm.complete(
         PROFILE_LLM_ROLE,
         [ChatMessage(role=ChatRole.USER, content=f"Learner's messages:\n{text}")],
         system=_INTERESTS_SYSTEM_PROMPT,
-        max_tokens=128,
+        max_tokens=256,
         json_output=True,
     )
-    interests = _parse_interests(completion.content)
-    if not interests:
+    tags = _parse_interests(completion.content, len(sample))
+    if not tags:
         return None, completion.usage
-    return (
-        DimensionEstimate(value=interests, uncertainty=_uncertainty(len(sample))),
-        completion.usage,
-    )
+    # Per topic, the share of the sampled messages that bring it up.
+    beliefs: dict[str, Beta] = {}
+    for topic, support in tags.items():
+        belief = _flat()
+        for i, message in enumerate(sample, 1):
+            belief = belief.observe(1.0 if i in support else 0.0, ctx.weight(message.created_at))
+        beliefs[topic] = belief
+    ranked = sorted(tags, key=lambda t: -beliefs[t].mean)
+    return _estimate(ranked, beliefs), completion.usage
 
 
 def _syllable_count(word: str) -> int:
@@ -570,15 +672,23 @@ def _syllable_count(word: str) -> int:
 async def _estimate_message_writing_complexity(
     ctx: EstimatorContext,
 ) -> tuple[DimensionEstimate | None, Usage]:
-    text = " ".join(m.content for m in ctx.messages if m.content.strip())
-    words = text.split()
-    if len(words) < READING_LEVEL_MIN_WORDS:
+    graded = [m for m in ctx.messages if len(m.content.split()) >= WRITING_MIN_WORDS_PER_MESSAGE]
+    if sum(len(m.content.split()) for m in graded) < READING_LEVEL_MIN_WORDS:
         return None, Usage()
+    # One grade per message, so a learner who writes alike every time settles it quickly.
+    belief = NormalGamma.prior(WRITING_PRIOR_GRADE, WRITING_GRADE_SCALE)
+    for m in graded:
+        belief = belief.observe(_grade(m.content), ctx.weight(m.created_at))
+    text = " ".join(m.content for m in ctx.messages if m.content.strip())
+    return _estimate(max(0.0, round(_grade(text), 1)), {"grade": belief}), Usage()
+
+
+def _grade(text: str) -> float:
+    """Flesch-Kincaid grade of one piece of text."""
+    words = text.split()
     sentences = max(1, sum(text.count(c) for c in ".!?"))
     syllables = sum(_syllable_count(w) for w in words)
-    grade = 0.39 * (len(words) / sentences) + 11.8 * (syllables / len(words)) - 15.59
-    value = max(0.0, round(grade, 1))
-    return DimensionEstimate(value=value, uncertainty=_uncertainty(len(words) // 10)), Usage()
+    return 0.39 * (len(words) / sentences) + 11.8 * (syllables / len(words)) - 15.59
 
 
 async def _estimate_session_logistics(
@@ -589,51 +699,58 @@ async def _estimate_session_logistics(
     )
     if len(sessions) < SESSION_LOGISTICS_MIN_SESSIONS:
         return None, Usage()
+    length = NormalGamma.prior(math.log(SESSION_PRIOR_MINUTES), SESSION_LOG_SCALE)
+    hour = Dirichlet.prior(str(h) for h in range(24))
     durations, hours = [], []
     for session_events in sessions:
         start, end = session_events[0].created_at, session_events[-1].created_at
         durations.append(max(1.0, (end - start).total_seconds() / 60.0))
         hours.append(start.hour)
+        w = ctx.weight(end)
+        length = length.observe(math.log(durations[-1]), w)
+        hour = hour.observe(str(start.hour), w)
     value = {
         "typical_session_minutes": round(statistics.median(durations), 1),
         "preferred_hour_utc": statistics.mode(hours),
     }
-    return DimensionEstimate(value=value, uncertainty=_uncertainty(len(sessions))), Usage()
+    return _estimate(value, {"minutes": length, "hour": hour}), Usage()
 
 
-async def _estimate_score_by_format(
-    ctx: EstimatorContext,
-) -> tuple[DimensionEstimate | None, Usage]:
-    graded = [e for e in _observations(ctx.events) if e.payload.get("item_id")]
-    if not graded:
-        return None, Usage()
-    item_ids = {uuid.UUID(e.payload["item_id"]) for e in graded}
-    items = {
-        item.id: item
-        for item in (await ctx.session.scalars(select(Item).where(Item.id.in_(item_ids)))).all()
-    }
-    by_type: dict[str, list[LearningEvent]] = {}
-    for e in graded:
-        item = items.get(uuid.UUID(e.payload["item_id"]))
-        if item is not None:
-            by_type.setdefault(item.item_type, []).append(e)
-    qualifying = {
-        t: evs for t, evs in by_type.items() if len(evs) >= FORMAT_EFFECTIVENESS_MIN_PER_TYPE
-    }
-    if len(qualifying) < FORMAT_EFFECTIVENESS_MIN_TYPES:
-        return None, Usage()
-    value = {
-        t: {
-            "mean_score": round(statistics.mean(e.payload.get("score", 0.0) for e in evs), 2),
-            "mean_difficulty": round(
-                statistics.mean(e.payload.get("difficulty", 0.0) for e in evs), 2
-            ),
-            "n": len(evs),
-        }
-        for t, evs in qualifying.items()
-    }
-    total = sum(len(evs) for evs in qualifying.values())
-    return DimensionEstimate(value=value, uncertainty=_uncertainty(total)), Usage()
+# --- Stated claims (W4) ---------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class StatedClaim:
+    mean: float
+    at: datetime
+
+
+async def _stated_claims(
+    ctx: EstimatorContext, dimension: stated.ClaimDimension
+) -> dict[str | None, StatedClaim]:
+    """The learner's latest claim per target: saying it again replaces what they said."""
+    rows = await ctx.session.execute(
+        select(LearningEvent.payload, LearningEvent.created_at)
+        .where(
+            LearningEvent.learner_id == ctx.learner_id,
+            LearningEvent.event_type == stated.STATED_CLAIM_EVENT,
+            LearningEvent.payload["dimension"].astext == dimension,
+        )
+        .order_by(LearningEvent.created_at, LearningEvent.id)
+    )
+    latest: dict[str | None, StatedClaim] = {}
+    for payload, at in rows.all():
+        mean = payload.get("mean")
+        if isinstance(mean, int | float):
+            latest[payload.get("target")] = StatedClaim(float(mean), at)
+    return latest
+
+
+def _seeded(base: Beta, claim: StatedClaim | None, ctx: EstimatorContext) -> Beta:
+    """``base`` moved by a stated claim at low weight, which ages like any evidence."""
+    if claim is None:
+        return base
+    return base.observe(claim.mean, stated.STATED_PRIOR_STRENGTH * ctx.weight(claim.at))
 
 
 # --- format_beliefs (W1) -------------------------------------------------------
@@ -662,10 +779,6 @@ FORMAT_RETENTION_LOOKBACK_DAYS = 90
 """How far back the retained belief reads. Its own query, not the refresh window: that window is
 a count of rows, which a heavy learner can fill in under a week, and a delayed outcome needs
 both ends of a gap of a week or more. Uncalibrated."""
-
-
-def _utc(at: datetime) -> datetime:
-    return at.replace(tzinfo=UTC) if at.tzinfo is None else at.astimezone(UTC)
 
 
 async def _attempts_for_retention(session: AsyncSession, learner_id: uuid.UUID) -> list[Attempt]:
@@ -721,7 +834,9 @@ async def _estimate_format_beliefs(
     if not graded:
         return None, Usage()
     types = await _item_types(ctx.session, (e.payload["item_id"] for e in graded))
-    prior = Beta.prior()
+    # A stated claim seeds that format's belief (W4), and old evidence fades back to it.
+    claims = await _stated_claims(ctx, stated.FORMAT)
+    priors = {t: _seeded(Beta.prior(), claims.get(t), ctx) for t in set(types.values())}
     beliefs: dict[str, Beta] = {}
     counts: Counter[str] = Counter()
     for e in graded:
@@ -736,10 +851,11 @@ async def _estimate_format_beliefs(
             hints_used=e.payload.get("hints_used") or 0,
             prior_attempts=e.payload.get("prior_attempts") or 0,
         ).value
+        prior = priors[item_type]
         beliefs[item_type] = (
             beliefs.get(item_type, prior)
             .forget(FORMAT_EVIDENCE_KEEP, prior)
-            .observe(outcome, weight)
+            .observe(outcome, weight * ctx.weight(e.created_at))
         )
         counts[item_type] += 1
     qualifying = {t for t, n in counts.items() if n >= FORMAT_EFFECTIVENESS_MIN_PER_TYPE}
@@ -751,8 +867,11 @@ async def _estimate_format_beliefs(
         min_days=settings.retention_min_days,
         probe_days=settings.retention_probe_days,
     )
+    aged = [
+        FormatUpdate(u.item_type, u.outcome, u.weight * ctx.weight(u.at), u.at) for u in updates
+    ]
     retained = retained_beliefs(
-        {t: beliefs[t] for t in qualifying}, updates, keep=FORMAT_EVIDENCE_KEEP
+        {t: beliefs[t] for t in qualifying}, aged, keep=FORMAT_EVIDENCE_KEEP
     )
     value = {
         t: {
@@ -765,16 +884,17 @@ async def _estimate_format_beliefs(
                 "n": retained[t][1],
             },
         }
+        | ({"stated": claims[t].mean} if t in claims else {})
         for t in qualifying
     }
     # The planner draws from the retained beliefs, so their spread is the dimension's.
-    uncertainty = statistics.mean(retained[t][0].uncertainty for t in qualifying)
-    return DimensionEstimate(value=value, uncertainty=uncertainty), Usage()
+    return _estimate(value, {t: retained[t][0] for t in qualifying}), Usage()
 
 
 # --- Context & preferences: note format -------------------------------------
 
 NOTE_FORMAT_MIN_CHOICES = 3
+NOTE_FORMATS = tuple(o for o in CATALOG["note_format"].options if o != AUTO)
 
 
 async def _estimate_note_format(
@@ -787,18 +907,105 @@ async def _estimate_note_format(
     with a strict majority - value = the majority format, uncertainty = 1 - its share.
     Anything less emits nothing and the notes format-cascade falls through to heuristics.
     """
-    rows = await ctx.session.scalars(
-        select(Note.format).where(Note.learner_id == ctx.learner_id, Note.format.is_not(None))
-    )
-    choices = list(rows.all())
-    if len(choices) < NOTE_FORMAT_MIN_CHOICES:
+    rows = (
+        await ctx.session.execute(
+            select(Note.format, Note.updated_at).where(
+                Note.learner_id == ctx.learner_id, Note.format.is_not(None)
+            )
+        )
+    ).all()
+    if len(rows) < NOTE_FORMAT_MIN_CHOICES:
         return None, Usage()
-    counts = Counter(choices)
+    counts = Counter(fmt for fmt, _ in rows)
     fmt, top = counts.most_common(1)[0]
-    if top * 2 <= len(choices):  # need a strict majority, not a plurality
+    if top * 2 <= len(rows):  # need a strict majority, not a plurality
         return None, Usage()
-    share = top / len(choices)
-    return DimensionEstimate(value=fmt, uncertainty=round(1.0 - share, 2)), Usage()
+    # Over every format a note can take, so the ones never chosen still count against it.
+    belief = Dirichlet.prior({*NOTE_FORMATS, *counts})
+    for choice, at in rows:
+        belief = belief.observe(choice, ctx.weight(at))
+    return _estimate(fmt, {"note_format": belief}), Usage()
+
+
+# --- Steering (W4) ---------------------------------------------------------------
+
+STEERING_BY_GUIDANCE = {"guided": 0.8, "exploration": 0.2}
+"""An explicit guidance setting, read as a weak claim about steering. It stays a setting."""
+
+
+async def _steering_responses(ctx: EstimatorContext) -> list[tuple[float, datetime]]:
+    """``(took Guru's lead: 1 or 0, when)`` for each offer the learner answered.
+
+    A detour offered in exploration mode (S11) that was then taken counts 1, one declined 0;
+    a probe offer accepted counts 1 and declined 0. A probe that ran by itself, because the
+    learner switched that on, was not a choice and is not counted.
+    """
+    rows = (
+        await ctx.session.execute(
+            select(
+                LearningEvent.event_type,
+                LearningEvent.kc_id,
+                LearningEvent.payload,
+                LearningEvent.created_at,
+            )
+            .where(
+                LearningEvent.learner_id == ctx.learner_id,
+                LearningEvent.event_type.in_(
+                    (
+                        mastery.DETOUR_EVENT,
+                        mastery.DETOUR_OUTCOME_EVENT,
+                        mastery.PROBE_RESPONSE_EVENT,
+                    )
+                ),
+            )
+            .order_by(LearningEvent.created_at, LearningEvent.id)
+        )
+    ).all()
+    responses: list[tuple[float, datetime]] = []
+    offered: set[tuple[object, object]] = set()
+    for event_type, kc_id, payload, at in rows:
+        route = (kc_id, payload.get("prereq_kc_id"))
+        if event_type == mastery.DETOUR_EVENT:
+            if payload.get("proposed") is True:
+                offered.add(route)
+        elif event_type == mastery.DETOUR_OUTCOME_EVENT:
+            if route in offered:
+                offered.discard(route)
+                responses.append((0.0 if payload.get("outcome") == "skipped" else 1.0, at))
+        elif payload.get("decision") in ("accept", "decline"):
+            responses.append((1.0 if payload["decision"] == "accept" else 0.0, at))
+    return responses
+
+
+async def _guidance_setting(ctx: EstimatorContext) -> StatedClaim | None:
+    row = (
+        await ctx.session.execute(
+            select(LearnerPreference.value, LearnerPreference.updated_at)
+            .where(
+                LearnerPreference.learner_id == ctx.learner_id,
+                LearnerPreference.key == "guidance",
+            )
+            .order_by(LearnerPreference.updated_at.desc())
+            .limit(1)
+        )
+    ).first()
+    if row is None or row.value not in STEERING_BY_GUIDANCE:
+        return None
+    return StatedClaim(STEERING_BY_GUIDANCE[row.value], row.updated_at)
+
+
+async def _estimate_steering(ctx: EstimatorContext) -> tuple[DimensionEstimate | None, Usage]:
+    """How much the learner wants Guru to take the initiative: seeded by what they said and by
+    their guidance setting, moved by what they did with Guru's offers."""
+    claim = (await _stated_claims(ctx, stated.STEERING)).get(None)
+    setting = await _guidance_setting(ctx)
+    responses = await _steering_responses(ctx)
+    if claim is None and setting is None and not responses:
+        return None, Usage()
+    belief = _seeded(_seeded(Beta.prior(), setting, ctx), claim, ctx)
+    for took, at in responses:
+        belief = belief.observe(took, ctx.weight(at))
+    return _estimate(round(belief.mean, 2), {"steering": belief}), Usage()
 
 
 DIMENSION_SPECS: list[DimensionSpec] = [
@@ -918,17 +1125,6 @@ DIMENSION_SPECS: list[DimensionSpec] = [
         observation="Median session length and the hour (UTC) your sessions most often start.",
     ),
     DimensionSpec(
-        key="score_by_format",
-        kind="trait",
-        source="behavioral",
-        estimate=_estimate_score_by_format,
-        label="Scores by question format",
-        observation=(
-            "Mean score and mean difficulty per question format. Formats are not matched on "
-            "difficulty or topic, so a higher score is not evidence a format teaches better."
-        ),
-    ),
-    DimensionSpec(
         key="format_beliefs",
         kind="trait",
         source="behavioral",
@@ -939,6 +1135,17 @@ DIMENSION_SPECS: list[DimensionSpec] = [
             "you answered it unaided a day or more after practising it that way. Answers at "
             "the time only set the starting guess; this steers which format is offered and "
             "says nothing about what you have mastered."
+        ),
+    ),
+    DimensionSpec(
+        key="steering",
+        kind="trait",
+        source="behavioral",
+        estimate=_estimate_steering,
+        label="How much you like Guru to take the lead",
+        observation=(
+            "Starts from what you told Guru and your guidance setting, then moves with whether "
+            "you took the detours and checks Guru offered. 1 means you take its lead."
         ),
     ),
     DimensionSpec(

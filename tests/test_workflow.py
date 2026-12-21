@@ -199,9 +199,10 @@ async def test_start_persists_presentation_and_awaits_reply(db_session: AsyncSes
     assert awaiting.item.item_type.value == "short"
     assert not any(e.type == "done" for e in events)
 
+    # By role: `created_at` is the transaction's clock, the same for every row a test writes.
     messages = (
         await db_session.scalars(
-            select(Message).where(Message.conversation_id == conv.id).order_by(Message.created_at)
+            select(Message).where(Message.conversation_id == conv.id).order_by(Message.role.desc())
         )
     ).all()
     assert [m.role for m in messages] == ["user", "assistant"]
@@ -248,7 +249,7 @@ async def test_present_cites_retrieved_materials(db_session: AsyncSession) -> No
 
     messages = (
         await db_session.scalars(
-            select(Message).where(Message.conversation_id == conv.id).order_by(Message.created_at)
+            select(Message).where(Message.conversation_id == conv.id).order_by(Message.role.desc())
         )
     ).all()
     assert messages[1].citations == awaiting.citations
@@ -268,10 +269,10 @@ async def test_resume_wrong_loops_and_persists_second_round(db_session: AsyncSes
 
     messages = (
         await db_session.scalars(
-            select(Message).where(Message.conversation_id == conv.id).order_by(Message.created_at)
+            select(Message).where(Message.conversation_id == conv.id).order_by(Message.role.desc())
         )
     ).all()
-    assert [m.role for m in messages] == ["user", "assistant", "user", "assistant"]
+    assert [m.role for m in messages] == ["user", "user", "assistant", "assistant"]
 
     # present (round 1) + grade's self-logged rubric call + respond (round 2's feedback).
     calls = (await db_session.scalars(select(LLMCall).where(LLMCall.role != "embed"))).all()
@@ -291,9 +292,11 @@ async def test_resume_correct_reaches_done_with_mastered_detail(db_session: Asyn
     assert not any(e.type == "awaiting_reply" for e in events)
 
     messages = (
-        await db_session.scalars(select(Message).where(Message.conversation_id == conv.id))
+        await db_session.scalars(
+            select(Message).where(Message.conversation_id == conv.id).order_by(Message.role.desc())
+        )
     ).all()
-    assert [m.role for m in messages] == ["user", "assistant", "user", "assistant"]
+    assert [m.role for m in messages] == ["user", "user", "assistant", "assistant"]
 
 
 async def test_grading_uses_the_turns_attempt_id(
@@ -692,7 +695,7 @@ async def test_guided_practice_leaves_the_report_in_the_transcript(
 
     messages = (
         await db_session.scalars(
-            select(Message).where(Message.conversation_id == conv.id).order_by(Message.created_at)
+            select(Message).where(Message.conversation_id == conv.id).order_by(Message.role.desc())
         )
     ).all()
     reported = [m for m in messages if m.check_result is not None]
@@ -812,7 +815,7 @@ async def test_a_re_asked_flashcard_adds_nothing_to_the_transcript(
 
     before = (
         await db_session.scalars(
-            select(Message).where(Message.conversation_id == conv.id).order_by(Message.created_at)
+            select(Message).where(Message.conversation_id == conv.id).order_by(Message.role.desc())
         )
     ).all()
     assert [m.role for m in before] == ["user", "assistant"]
@@ -823,7 +826,7 @@ async def test_a_re_asked_flashcard_adds_nothing_to_the_transcript(
     assert any(e.type == "awaiting_reply" for e in events)
     after = (
         await db_session.scalars(
-            select(Message).where(Message.conversation_id == conv.id).order_by(Message.created_at)
+            select(Message).where(Message.conversation_id == conv.id).order_by(Message.role.desc())
         )
     ).all()
     # Compared as sets: `created_at` is the transaction's clock, identical for every row a test

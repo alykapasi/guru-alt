@@ -469,6 +469,25 @@ async def test_a_miss_corrects_the_estimate_and_nothing_else(
     assert struggle.consecutive_failures == 0
 
 
+async def test_a_missed_test_out_offers_no_prerequisite_probe(
+    api_client: AsyncClient, api_learner: Learner, db_session: AsyncSession, no_generator: None
+) -> None:
+    _, _subject, kc = await _component(db_session, api_learner)
+    prereq = KC(topic_id=kc.topic_id, slug="prereq", name="Prereq")
+    db_session.add(prereq)
+    await db_session.flush()
+    db_session.add(KCEdge(prereq_kc_id=prereq.id, kc_id=kc.id))
+    await _bank(db_session, api_learner, kc)
+    question = await _ask(api_client, kc.id)
+    missed = await _reply(api_client, question, False)
+    assert missed["test_out"]["outcome"] == "corrected"
+    assert missed["probe"] is None
+    # The same question missed again in ordinary practice does get the offer.
+    again = await _reply(api_client, question, False)
+    assert again["test_out"] is None
+    assert again["probe"]["kc_name"] == "Prereq"
+
+
 async def test_an_ordinary_miss_still_counts_as_struggle(db_session: AsyncSession) -> None:
     learner, _subject, kc = await _component(db_session)
     await _answer(db_session, learner, kc, days_ago=1.0, score=0.0)

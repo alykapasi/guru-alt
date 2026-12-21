@@ -2,6 +2,7 @@
 
 import itertools
 import json
+import random
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Literal
@@ -352,16 +353,22 @@ async def test_answer_item_does_not_create_a_plan_that_never_existed(
     assert await svc.get_lesson_plan(db_session, learner.id, subject.id) is None
 
 
-async def test_refresh_profile_auto_revises_existing_plan_hints(db_session: AsyncSession) -> None:
+async def test_refresh_profile_auto_revises_existing_plan_hints(
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The draw is seeded by learner id, which is random here, so its tail would fail the range
+    # below now and then.
+    monkeypatch.setattr(svc, "seeded_rng", lambda *_: random.Random(0))
     learner, subject, _root, _dependent = await _graph(db_session)
     plan = await svc.generate_lesson_plan(
         db_session, fake_llm_client(), learner_id=learner.id, subject_id=subject.id, goal=None
     )
     assert plan.steps[0]["target_difficulty"] is None
 
-    # Enough graded evidence for optimal_challenge (>= OPTIMAL_CHALLENGE_MIN_EVENTS=3, all in
-    # the 0.4-0.8 "productive struggle" band) to compute a concrete value.
-    for _ in range(3):
+    # Enough graded evidence, all in the 0.4-0.8 "productive struggle" band, for the
+    # optimal_challenge belief to be fairly sure (W4: three answers compute a value but leave
+    # the belief too wide to steer).
+    for _ in range(8):
         db_session.add(
             LearningEvent(
                 learner_id=learner.id,
@@ -375,7 +382,8 @@ async def test_refresh_profile_auto_revises_existing_plan_hints(db_session: Asyn
 
     revised = await svc.get_lesson_plan(db_session, learner.id, subject.id)
     assert revised is not None
-    assert revised.steps[0]["target_difficulty"] == 0.75
+    # A draw from the settled belief, which sits near the answers' difficulty.
+    assert 0.4 <= revised.steps[0]["target_difficulty"] <= 0.9
 
 
 async def test_refresh_profile_does_not_create_a_plan_that_never_existed(

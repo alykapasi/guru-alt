@@ -10,6 +10,7 @@ from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.learning.claims import Claim
 from app.learning.profile_estimators import DIMENSION_SPECS
 from app.llm.providers import FakeProvider
 from app.llm.registry import LLMClient, ModelSpec, fake_llm_client
@@ -21,6 +22,7 @@ from app.models.learner import Learner
 from app.models.learning import LearningEvent
 from app.models.note import Note
 from app.models.profile import LearnerProfile, ProfileDimension
+from app.services import claims as claims_svc
 from app.services import profile as svc
 
 API = "/api/v1"
@@ -218,6 +220,9 @@ async def _rich_learner(session: AsyncSession) -> Learner:
         )
     )
     await session.flush()
+    # Steering needs something said or done about who leads (W4).
+    claims_svc.record(session, learner.id, [Claim("steering", None, 0.8, "choice")])
+    await session.flush()
     return learner
 
 
@@ -234,8 +239,17 @@ async def test_refresh_profile_rich_learner_triggers_every_dimension(
             ]
         }
     )
-    goal_orientation_reply = json.dumps({"orientation": "mastery", "confidence": 0.9})
-    interests_reply = json.dumps({"interests": ["basketball", "cooking"]})
+    goal_orientation_reply = json.dumps(
+        {"goals": [{"goal": 1, "orientation": "mastery", "confidence": 0.9}]}
+    )
+    interests_reply = json.dumps(
+        {
+            "interests": [
+                {"topic": "basketball", "messages": [1]},
+                {"topic": "cooking", "messages": [1]},
+            ]
+        }
+    )
     llm = _sequenced_client([error_type_reply, goal_orientation_reply, interests_reply])
 
     dims = await svc.refresh_profile(db_session, learner.id, llm)

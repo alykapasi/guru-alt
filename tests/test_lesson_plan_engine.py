@@ -185,17 +185,13 @@ def test_scaffolding_from_profile_maps_every_dimension() -> None:
         "optimal_challenge": 0.62,
         "help_seeking": 0.3,
         "persistence": 0.8,
-        "score_by_format": {
-            "mcq": {"mean_score": 0.7, "mean_difficulty": 0.5, "n": 5},
-            "cloze": {"mean_score": 0.9, "mean_difficulty": 0.5, "n": 5},
-        },
         "pace": {"median_seconds": 12.0, "trend": "speeding_up"},
         "interests": ["basketball", "cooking"],
     }
     hints = scaffolding_from_profile(values)
     assert hints.target_difficulty == 0.62
     assert hints.hint_density == "low"  # low help-seeking + high persistence
-    assert hints.preferred_item_type == "cloze"  # wins on score at equal difficulty
+    assert hints.preferred_item_type is None  # formats are only ever drawn (W1)
     assert hints.pacing == "brisk"
     assert hints.example_tags == ["basketball", "cooking"]
 
@@ -212,38 +208,14 @@ def test_scaffolding_from_profile_partial_snapshot_defaults_the_rest() -> None:
 # --- format preference: a proxy that used to route learners toward easy work (S44) ----------
 
 
-def _formats(**by_type: tuple[float, float]) -> dict[str, dict]:
-    return {
-        t: {"mean_score": score, "mean_difficulty": difficulty, "n": 5}
-        for t, (score, difficulty) in by_type.items()
+def test_a_stored_score_by_format_no_longer_steers() -> None:
+    """Removed in W4: a higher immediate score was never evidence a format teaches better.
+    A row left from before still in a snapshot must not pick a format."""
+    legacy = {
+        "mcq": {"mean_score": 0.9, "mean_difficulty": 0.55, "n": 5},
+        "short": {"mean_score": 0.6, "mean_difficulty": 0.6, "n": 5},
     }
-
-
-def test_a_format_that_only_scores_higher_because_it_is_easier_is_not_preferred() -> None:
-    """The defect: max(mean_score) recommended whichever format asked the easiest questions,
-    on evidence that says nothing about which format teaches better."""
-    hints = scaffolding_from_profile(
-        {"score_by_format": _formats(mcq=(0.95, 0.2), short_answer=(0.6, 0.8))}
-    )
-    assert hints.preferred_item_type is None
-
-
-def test_a_format_that_wins_at_comparable_difficulty_is_preferred() -> None:
-    hints = scaffolding_from_profile(
-        {"score_by_format": _formats(mcq=(0.9, 0.55), short_answer=(0.6, 0.6))}
-    )
-    assert hints.preferred_item_type == "mcq"
-
-
-def test_a_margin_too_small_to_mean_anything_prefers_nothing() -> None:
-    hints = scaffolding_from_profile(
-        {"score_by_format": _formats(mcq=(0.72, 0.5), short_answer=(0.7, 0.5))}
-    )
-    assert hints.preferred_item_type is None
-
-
-def test_one_format_alone_has_nothing_to_be_better_than() -> None:
-    hints = scaffolding_from_profile({"score_by_format": _formats(mcq=(0.9, 0.5))})
+    hints = scaffolding_from_profile({"score_by_format": legacy}, rng=random.Random(1))
     assert hints.preferred_item_type is None
 
 
@@ -263,11 +235,6 @@ def test_format_beliefs_are_drawn_only_when_given_an_rng() -> None:
     assert scaffolding_from_profile(values, rng=random.Random(1)).preferred_item_type == "short"
 
 
-def test_without_beliefs_the_score_rule_still_decides() -> None:
-    values = {"score_by_format": _formats(mcq=(0.9, 0.55), short_answer=(0.6, 0.6))}
-    assert scaffolding_from_profile(values, rng=random.Random(1)).preferred_item_type == "mcq"
-
-
 @pytest.mark.parametrize(
     "beliefs",
     [
@@ -277,12 +244,9 @@ def test_without_beliefs_the_score_rule_still_decides() -> None:
         "not a mapping",
     ],
 )
-def test_too_few_or_malformed_beliefs_fall_back(beliefs: object) -> None:
-    values = {
-        "format_beliefs": beliefs,
-        "score_by_format": _formats(mcq=(0.9, 0.55), short_answer=(0.6, 0.6)),
-    }
-    assert scaffolding_from_profile(values, rng=random.Random(1)).preferred_item_type == "mcq"
+def test_too_few_or_malformed_beliefs_choose_nothing(beliefs: object) -> None:
+    values = {"format_beliefs": beliefs}
+    assert scaffolding_from_profile(values, rng=random.Random(1)).preferred_item_type is None
 
 
 def test_a_retained_belief_outranks_the_immediate_one() -> None:

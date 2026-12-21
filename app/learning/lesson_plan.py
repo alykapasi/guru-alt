@@ -7,6 +7,7 @@ policy pure makes them unit-testable in isolation from the database.
 """
 
 import json
+import math
 import random
 import uuid
 from collections import deque
@@ -17,7 +18,14 @@ from typing import Any, Literal, NotRequired, TypedDict
 
 from app.learning import prerequisites as prereq_index
 from app.learning.placement_inference import KCCandidate
-from app.learning.posterior import Beta, thompson_choice
+from app.learning.posterior import (
+    Belief,
+    Beta,
+    NormalGamma,
+    band,
+    from_json,
+    thompson_choice,
+)
 from app.llm import ChatMessage, ChatRole, LLMClient, ModelRole, Usage
 
 OBJECTIVE_ROLE = ModelRole.FAST
@@ -93,6 +101,9 @@ class StepDict(TypedDict):
     # Set only on an external detour (S24): the subject the prerequisite lives in, so the
     # step can say where it is from. Absent everywhere else.
     source_subject_id: NotRequired[str | None]
+    # One line for the learner when the format chosen goes against what they said helps them
+    # (W4). Absent on steps written before it existed.
+    approach_note: NotRequired[str | None]
     source_subject_name: NotRequired[str | None]
     # A provisional component (S24) — a head start carried over a concept link, unconfirmed
     # here. Practice asks before it explains. Recomputed on every revision.
@@ -387,47 +398,24 @@ class ScaffoldingHints:
     preferred_item_type: str | None = None
     pacing: str = "standard"  # "brisk" | "standard" | "unhurried"
     example_tags: list[str] = field(default_factory=list)
+    # Set when the format chosen is not the one the learner said helps, because the evidence
+    # favours it (W4).
+    approach_note: str | None = None
 
 
-# A format wins only if it wins on score *without* having been asked easier questions, and by
-# enough that the difference is not noise. Both are uncalibrated v1 heuristics, in the same
-# spirit as the placement mappings — the point is the shape of the rule, not these numbers.
-FORMAT_DIFFICULTY_BAND = 0.1
-FORMAT_SCORE_MARGIN = 0.1
+APPROACH_NOTE = "Trying a different approach because it is working better for you."
+
+PACE_CHANGE = 0.1
+"""How much faster or slower the later answers must be for pace to count as changing."""
 
 
-def _preferred_item_type(score_by_format: Any) -> str | None:
-    """The format to try first, or ``None`` when the scores do not justify choosing one (S44).
-
-    This used to be ``max(mean_score)``. Formats are not matched on difficulty or topic, so
-    the highest mean belongs to whichever format happened to ask the easiest questions — and
-    routing a learner to it is a recommendation to practise the thing they already find easy,
-    made on evidence that says nothing of the kind. A format now has to hold its own on
-    difficulty and win by a margin, and where neither holds this returns nothing and the
-    step's own default stands.
-
-    An immediate score is still the wrong measure here — later retention and transfer are the
-    ones that matter — so this narrows a bad rule rather than establishing a good one.
-    """
-    if not isinstance(score_by_format, dict):
-        return None
-    stats = {
-        t: v
-        for t, v in score_by_format.items()
-        if isinstance(v, dict)
-        and isinstance(v.get("mean_score"), int | float)
-        and isinstance(v.get("mean_difficulty"), int | float)
-    }
-    if len(stats) < 2:
-        return None  # nothing to compare against, so nothing to prefer
-    ranked = sorted(stats.items(), key=lambda kv: kv[1]["mean_score"], reverse=True)
-    (best_key, best), (_, runner_up) = ranked[0], ranked[1]
-    if best["mean_score"] - runner_up["mean_score"] < FORMAT_SCORE_MARGIN:
-        return None  # too close to call
-    hardest = max(v["mean_difficulty"] for v in stats.values())
-    if best["mean_difficulty"] < hardest - FORMAT_DIFFICULTY_BAND:
-        return None  # it only leads because its questions were easier
-    return str(best_key)
+def pace_trend(early_log_seconds: float, late_log_seconds: float) -> str:
+    """``speeding_up``, ``slowing_down`` or ``stable``, from typical answer times (as logs)."""
+    if late_log_seconds < early_log_seconds + math.log(1.0 - PACE_CHANGE):
+        return "speeding_up"
+    if late_log_seconds > early_log_seconds + math.log(1.0 + PACE_CHANGE):
+        return "slowing_down"
+    return "stable"
 
 
 def _belief(raw: Any) -> Beta | None:
@@ -453,10 +441,8 @@ def _sampled_item_type(format_beliefs: Any, rng: random.Random) -> str | None:
     if not isinstance(format_beliefs, dict):
         return None
     beliefs: dict[str, Beta] = {}
-    for item_type, entry in format_beliefs.items():
-        if not isinstance(entry, dict):
-            continue
-        belief = _belief(entry.get("retained")) or _belief(entry)
+    for item_type in format_beliefs:
+        belief = _format_belief(format_beliefs, item_type)
         if belief is not None:
             beliefs[str(item_type)] = belief
     if len(beliefs) < 2:
@@ -475,52 +461,143 @@ def _hint_density(help_seeking: Any, persistence: Any) -> str | None:
     return "medium"
 
 
+_PACING = {"speeding_up": "brisk", "slowing_down": "unhurried"}
+
+
+class _Draws:
+    """What the planner acts on per dimension (W4): a draw from a settled belief, or ``None``
+    — the plain default — while a belief is still being worked out, so a thin belief never
+    steers. Without an ``rng``, or for a dimension stored before beliefs were (no belief yet,
+    until its next refresh), it reads the point value as before."""
+
+    def __init__(
+        self,
+        values: Mapping[str, Any],
+        beliefs: Mapping[str, Any] | None,
+        rng: random.Random | None,
+    ) -> None:
+        self.values, self.beliefs, self.rng = values, beliefs, rng
+
+    def settled(self, key: str) -> dict[str, Belief] | None:
+        """The dimension's beliefs if they are fairly sure, else ``None``."""
+        raw = self.beliefs.get(key) if self.beliefs is not None else None
+        if not isinstance(raw, Mapping):
+            return None
+        parsed = {str(name): from_json(b) for name, b in raw.items()}
+        beliefs = {name: b for name, b in parsed.items() if b is not None}
+        if not beliefs or len(beliefs) != len(parsed):
+            return None
+        mean = sum(b.uncertainty for b in beliefs.values()) / len(beliefs)
+        return beliefs if band(mean) == "fairly sure" else None
+
+    def drawing(self, key: str) -> bool:
+        return self.rng is not None and self.beliefs is not None and key in self.beliefs
+
+    def number(self, key: str, name: str) -> float | None:
+        if not self.drawing(key):
+            raw = self.values.get(key)
+            return float(raw) if isinstance(raw, int | float) else None
+        belief = (self.settled(key) or {}).get(name)
+        if isinstance(belief, NormalGamma | Beta):
+            assert self.rng is not None
+            return belief.draw(self.rng)
+        return None
+
+    def pacing(self) -> str:
+        if not self.drawing("pace"):
+            pace = self.values.get("pace")
+            trend = pace.get("trend") if isinstance(pace, dict) else None
+            return _PACING.get(str(trend), "standard")
+        beliefs = self.settled("pace") or {}
+        early, late = beliefs.get("early"), beliefs.get("late")
+        if not (isinstance(early, NormalGamma) and isinstance(late, NormalGamma)):
+            return "standard"
+        assert self.rng is not None
+        return _PACING.get(pace_trend(early.draw(self.rng), late.draw(self.rng)), "standard")
+
+    def tags(self) -> list[str]:
+        interests = self.values.get("interests")
+        listed = [str(t) for t in interests] if isinstance(interests, list) else []
+        if not self.drawing("interests"):
+            return listed
+        beliefs = self.settled("interests")
+        if beliefs is None:
+            return []
+        assert self.rng is not None
+        rng = self.rng
+        draws = {t: b.draw(rng) for t, b in sorted(beliefs.items()) if isinstance(b, Beta)}
+        return sorted(draws, key=lambda t: -draws[t])
+
+
+def _approach_note(format_beliefs: Any, chosen: str | None) -> str | None:
+    """The override line, when the format chosen is not the one the learner said helps most
+    and their own evidence favours the one chosen."""
+    if chosen is None or not isinstance(format_beliefs, dict):
+        return None
+    said = {
+        str(t): float(e["stated"])
+        for t, e in format_beliefs.items()
+        if isinstance(e, dict) and isinstance(e.get("stated"), int | float)
+    }
+    favourite = max(sorted(said), key=lambda t: said[t], default=None)
+    if favourite is None or favourite == chosen or said[favourite] < 0.5:
+        return None
+    theirs, ours = _format_belief(format_beliefs, favourite), _format_belief(format_beliefs, chosen)
+    if theirs is None or ours is None or ours.mean <= theirs.mean:
+        return None
+    return APPROACH_NOTE
+
+
+def _format_belief(format_beliefs: Mapping[str, Any], item_type: str) -> Beta | None:
+    """A format's retained belief where it has one, its immediate belief otherwise."""
+    entry = format_beliefs.get(item_type)
+    if not isinstance(entry, dict):
+        return None
+    return _belief(entry.get("retained")) or _belief(entry)
+
+
 def scaffolding_from_profile(
-    values: Mapping[str, Any], *, rng: random.Random | None = None
+    values: Mapping[str, Any],
+    *,
+    beliefs: Mapping[str, Any] | None = None,
+    rng: random.Random | None = None,
 ) -> ScaffoldingHints:
-    """Map a learner's current profile dimension values to teaching parameters.
+    """Map a learner's profile to teaching parameters.
 
-    ``values`` is ``{dimension_key: value}`` — the unwrapped ``ProfileDimension.value``s from
-    ``profile.get_snapshot``, keyed by dimension key. A dimension not present (or shaped
-    unexpectedly) simply leaves its corresponding hint at the neutral default.
+    ``values`` is ``{dimension_key: value}`` and ``beliefs`` ``{dimension_key: belief}``, both
+    from ``profile.get_snapshot``. With both ``beliefs`` and an ``rng`` (W4), each parameter is
+    drawn from its dimension's belief once that belief is fairly sure, so exploration fades as
+    confidence rises, and stays at its plain default while the belief is still being worked
+    out. Without them the point values decide, as before. A dimension not present, or shaped
+    unexpectedly, leaves its parameter at the default.
 
-    With an ``rng`` the preferred format is drawn from ``format_beliefs`` (W1); without one,
-    or with too few beliefs, the ``score_by_format`` rule decides as before.
+    The format is a Thompson draw over ``format_beliefs`` (W1) whenever there is an ``rng``:
+    a format with thin evidence is exactly the one worth trying.
     """
-    target_difficulty = (
-        float(values["optimal_challenge"])
-        if isinstance(values.get("optimal_challenge"), int | float)
-        else None
+    draws = _Draws(values, beliefs, rng)
+    target_difficulty = draws.number("optimal_challenge", "difficulty")
+    help_seeking = draws.number("help_seeking", "hints")
+    hint_density = _hint_density(
+        None if help_seeking is None else max(0.0, help_seeking),
+        draws.number("persistence", "persistence"),
     )
-
-    hint_density = _hint_density(values.get("help_seeking"), values.get("persistence"))
-
     preferred_item_type = (
         _sampled_item_type(values.get("format_beliefs"), rng) if rng is not None else None
-    ) or _preferred_item_type(values.get("score_by_format"))
-
-    pacing = "standard"
-    pace = values.get("pace")
-    if isinstance(pace, dict):
-        trend = pace.get("trend")
-        if trend == "speeding_up":
-            pacing = "brisk"
-        elif trend == "slowing_down":
-            pacing = "unhurried"
-
-    interests = values.get("interests")
-    example_tags = [str(t) for t in interests] if isinstance(interests, list) else []
+    )
+    pacing = draws.pacing()
+    example_tags = draws.tags()
 
     # No reading-level hint. It was a readability score of the learner's own chat messages,
     # used to instruct generation to write at that level — so short, casual questions asked a
     # tutor to simplify its explanations (S44). Presentation level is the learner's explicit
     # ``explanation_level`` setting instead (S02); an unjustified inference is worse than none.
     return ScaffoldingHints(
-        target_difficulty=target_difficulty,
+        target_difficulty=None if target_difficulty is None else round(target_difficulty, 2),
         hint_density=hint_density,
         preferred_item_type=preferred_item_type,
         pacing=pacing,
         example_tags=example_tags,
+        approach_note=_approach_note(values.get("format_beliefs"), preferred_item_type),
     )
 
 
@@ -785,11 +862,11 @@ def _refresh_hints(
             continue
         step["target_difficulty"] = scaffolding.target_difficulty
         step["hint_density"] = scaffolding.hint_density
+        diagnostic = step["step_type"] == "detour" and not _is_external(step)
         step["preferred_item_type"] = (
-            DETOUR_ITEM_TYPE
-            if step["step_type"] == "detour" and not _is_external(step)
-            else scaffolding.preferred_item_type
+            DETOUR_ITEM_TYPE if diagnostic else scaffolding.preferred_item_type
         )
+        step["approach_note"] = None if diagnostic else scaffolding.approach_note
         step["check_first"] = step["kc_id"] in provisional
         step["retention_check"] = (
             step["step_type"] == "review" and step["kc_id"] in retention_checks

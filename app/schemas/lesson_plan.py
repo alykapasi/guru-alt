@@ -56,6 +56,9 @@ class LessonStepRead(BaseModel):
     source_subject_name: str | None = None
     # A provisional component (S24): practice asks before it explains.
     check_first: bool = False
+    # One line when the format chosen goes against what the learner said helps them, because
+    # their own evidence favours it (W4). None otherwise.
+    approach_note: str | None = None
 
 
 class GoalStatusRead(BaseModel):
