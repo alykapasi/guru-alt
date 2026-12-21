@@ -16,29 +16,41 @@ from app.api.deps import (
     ConceptLinkJudgeEnqueuerDep,
     CurrentLearner,
     IngestionEnqueuerDep,
+    LLMClientDep,
     RetagEnqueuerDep,
     SessionDep,
+    SourcingEnqueuerDep,
 )
+from app.learning import prerequisites
+from app.learning.lesson_plan import Edge, topo_sort
 from app.learning.mastery_policy import Stakes
+from app.learning.sourcing import SearchState
 from app.models.knowledge import Subject
 from app.models.publication import CurriculumProposal
 from app.schemas.knowledge import (
+    GroundingRead,
     KCCreate,
     KCDetail,
     KCRead,
+    KCSourceRead,
+    MapKCRead,
+    MapTopicRead,
     PrerequisiteCreate,
     PrerequisiteRead,
     SourceSettingsUpdate,
     StakesRead,
     StakesUpdate,
     SubjectCreate,
+    SubjectMapRead,
     SubjectRead,
     TopicCreate,
     TopicRead,
 )
+from app.services import branches as branches_svc
 from app.services import concept_links as concept_links_svc
 from app.services import ingestion as ingestion_svc
 from app.services import knowledge as svc
+from app.services import sourcing as sourcing_svc
 from app.services import stakes as stakes_svc
 
 router = APIRouter(tags=["knowledge"])
@@ -51,6 +63,8 @@ class SubjectCommitRequest(BaseModel):
     subject_description: str | None = None
     topics: list[dict]
     source_ids: list[uuid.UUID] | None = None
+    # Teach only from ``source_ids`` (W6): the map is kept, and nothing else is drawn on.
+    sources_only: bool = False
     # Required, not optional (S25b D4). It names the server's own record of the generation this
     # graph came from, which is where `private_source_derived` is read from — and an *optional*
     # id is one a client can leave out, which is the same hole the record was built to close.
@@ -136,6 +150,7 @@ async def commit_subject(
     retag: RetagEnqueuerDep,
     judge: ConceptLinkJudgeEnqueuerDep,
     enqueue: IngestionEnqueuerDep,
+    find_sources: SourcingEnqueuerDep,
 ):
     """Commit a subject with its full topic/KC graph in one atomic transaction.
 
@@ -166,6 +181,9 @@ async def commit_subject(
             # on its own.
             private_source_derived=record.grounded_in_sources or bool(request.source_ids),
             stakes=record.stakes,
+            goal=record.goal,
+            left_out=record.left_out,
+            sources_only=request.sources_only and bool(request.source_ids),
         )
     # Moving a source between subjects invalidated its chunk KC tags, which the call above
     # already deleted. Rebuilding them is a model call per chunk, so it happens in the
@@ -181,6 +199,11 @@ async def commit_subject(
     # dispatch above: the subject is already committed, so a queue failure here must not fail
     # the caller. A lost enqueue only delays suggestions until the learner's next commit (S24).
     await concept_links_svc.dispatch_judge(judge, learner.id)
+    if not result.subject.sources_only:
+        for topic in await svc.list_topics(session, result.subject.id):
+            await sourcing_svc.request(session, find_sources, topic.id)
+    # Each request above committed, which expired the row the response is built from.
+    await session.refresh(result.subject)
     return result.subject
 
 
@@ -352,6 +375,108 @@ async def update_source_settings(
     return subject
 
 
+# --- The map (W6) ------------------------------------------------------------
+
+
+def _grounding_read(found: sourcing_svc.Backing) -> GroundingRead:
+    return GroundingRead(
+        state=found.state,
+        sources=[KCSourceRead.model_validate(s) for s in found.sources],
+        uploads=found.uploads,
+        contested=found.contested,
+    )
+
+
+async def _map_read(session, subject: Subject, learner) -> SubjectMapRead:
+    topics = await svc.list_topics(session, subject.id)
+    found = {kc.id: kc for kc in await svc.list_kcs_for_subject(session, subject.id)}
+    # In the order they are taught, as the plan has it, not by name.
+    kept, _ = prerequisites.acyclic(
+        [(e.prereq_kc_id, e.kc_id) for e in await svc.list_edges_for_subject(session, subject.id)]
+    )
+    order = topo_sort(found, [Edge(a, b) for a, b in kept], {id_: i for i, id_ in enumerate(found)})
+    kcs = [found[id_] for id_ in order]
+    backing = await sourcing_svc.backing(session, learner.id, [kc.id for kc in kcs])
+    return SubjectMapRead(
+        subject_id=subject.id,
+        left_out=subject.left_out,
+        grounding_tracked=subject.grounding_tracked,
+        editable=svc.is_writable_by(subject, learner.id),
+        topics=[
+            MapTopicRead(
+                id=topic.id,
+                name=topic.name,
+                description=topic.description,
+                mapped=topic.mapped,
+                sourcing=SearchState(topic.sourcing) if topic.sourcing else None,
+                kcs=[
+                    MapKCRead(
+                        id=kc.id,
+                        name=kc.name,
+                        description=kc.description,
+                        grounding=_grounding_read(backing[kc.id]),
+                    )
+                    for kc in kcs
+                    if kc.topic_id == topic.id
+                ],
+            )
+            for topic in topics
+        ],
+    )
+
+
+@router.get("/subjects/{subject_id}/map", response_model=SubjectMapRead)
+async def subject_map(subject_id: uuid.UUID, session: SessionDep, learner: CurrentLearner):
+    """Every branch, mapped or not, and what stands behind each component."""
+    subject = await _visible_subject(session, subject_id, learner)
+    return await _map_read(session, subject, learner)
+
+
+@router.post("/topics/{topic_id}/expand", response_model=SubjectMapRead)
+async def expand_topic(
+    topic_id: uuid.UUID,
+    session: SessionDep,
+    learner: CurrentLearner,
+    llm: LLMClientDep,
+    find_sources: SourcingEnqueuerDep,
+):
+    """Map one branch and start looking for its sources. Asking again changes nothing."""
+    subject = await _writable_subject_of_topic(session, topic_id, learner)
+    _, topic = await svc.require_visible_topic(session, topic_id, learner.id)
+    if not topic.mapped:
+        try:
+            await branches_svc.expand(session, llm, topic_id)
+        except branches_svc.AlreadyMapping as exc:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT, "this branch is being mapped already"
+            ) from exc
+        except branches_svc.BranchFailed as exc:
+            raise HTTPException(
+                status.HTTP_502_BAD_GATEWAY, "couldn't map this branch; please try again"
+            ) from exc
+        if not subject.sources_only:
+            await sourcing_svc.request(session, find_sources, topic_id)
+    await session.refresh(subject)
+    return await _map_read(session, subject, learner)
+
+
+@router.post("/topics/{topic_id}/sources", response_model=SubjectMapRead)
+async def search_topic_sources(
+    topic_id: uuid.UUID,
+    session: SessionDep,
+    learner: CurrentLearner,
+    find_sources: SourcingEnqueuerDep,
+):
+    """Look for sources again, for instance after changing how far to search."""
+    subject = await _writable_subject_of_topic(session, topic_id, learner)
+    _, topic = await svc.require_visible_topic(session, topic_id, learner.id)
+    if not topic.mapped:
+        raise HTTPException(status.HTTP_409_CONFLICT, "this branch is not mapped yet")
+    await sourcing_svc.request(session, find_sources, topic_id)
+    await session.refresh(subject)
+    return await _map_read(session, subject, learner)
+
+
 # --- Topics -----------------------------------------------------------------
 
 
@@ -403,6 +528,9 @@ async def get_kc(kc_id: uuid.UUID, session: SessionDep, learner: CurrentLearner)
         name=kc.name,
         description=kc.description,
         prerequisites=[PrerequisiteRead.model_validate(e) for e in edges],
+        grounding=_grounding_read(
+            (await sourcing_svc.backing(session, learner.id, [kc.id]))[kc.id]
+        ),
     )
 
 

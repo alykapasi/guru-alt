@@ -241,6 +241,17 @@ async def unique_subject_slug(
     return slug
 
 
+def free_slug(name: str, taken: set[str]) -> str:
+    """A slug for ``name`` not in ``taken``, which it is added to."""
+    base = _slugify(name)
+    slug, counter = base, 2
+    while slug in taken:
+        slug = f"{base}_{counter}"
+        counter += 1
+    taken.add(slug)
+    return slug
+
+
 async def create_subject_with_graph(
     session: AsyncSession,
     subject_name: str,
@@ -250,6 +261,9 @@ async def create_subject_with_graph(
     learner_id: uuid.UUID,
     private_source_derived: bool = False,
     stakes: str | None = None,
+    goal: str | None = None,
+    left_out: str | None = None,
+    sources_only: bool = False,
 ) -> CurriculumResult:
     """Create a Subject with Topics and KCs in one atomic transaction.
 
@@ -269,6 +283,10 @@ async def create_subject_with_graph(
                     Only reassigns if owned by learner_id.
         learner_id: ID of the learner for source ownership check.
         stakes: The mastery stakes level read from the goal (W5), from the proposal row.
+        goal, left_out: What the map was made for and leaves out (W6), from the same row.
+        sources_only: The learner asked to be taught only from ``source_ids``.
+
+    A topic with no components is a branch not mapped yet (W6).
 
     Returns:
         The created Subject (with id set, relationships populated).
@@ -287,6 +305,10 @@ async def create_subject_with_graph(
         # presence of sources to move in. Never from anything the request body claims (S25b D4).
         private_source_derived=private_source_derived,
         stakes=stakes,
+        goal=goal,
+        left_out=left_out,
+        sources_only=sources_only,
+        grounding_tracked=True,
     )
     session.add(subject)
     await session.flush()
@@ -298,7 +320,7 @@ async def create_subject_with_graph(
     kc_by_key: dict[str, KC] = {}
     named_keys: list[tuple[str, str]] = []
     wanted_edges: list[tuple[str, list[str]]] = []
-    for topic_data in topics_data:
+    for position, topic_data in enumerate(topics_data):
         topic_name = topic_data.get("name", "")
         topic_desc = topic_data.get("description")
         kcs_data = topic_data.get("kcs", [])
@@ -317,6 +339,8 @@ async def create_subject_with_graph(
             slug=topic_slug,
             name=topic_name,
             description=topic_desc,
+            mapped=bool(kcs_data),
+            position=position,
         )
         session.add(topic)
         await session.flush()
@@ -587,7 +611,9 @@ async def create_topic(session: AsyncSession, subject_id: uuid.UUID, data: Topic
 
 async def list_topics(session: AsyncSession, subject_id: uuid.UUID) -> Sequence[Topic]:
     result = await session.scalars(
-        select(Topic).where(Topic.subject_id == subject_id).order_by(Topic.slug)
+        select(Topic)
+        .where(Topic.subject_id == subject_id)
+        .order_by(Topic.position.nulls_last(), Topic.slug)
     )
     return result.all()
 

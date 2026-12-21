@@ -4,15 +4,14 @@ import { useAllSources } from "../../api/hooks";
 import { UploadForm } from "../uploads/UploadForm";
 import { LoadMore } from "../LoadMore";
 
-export interface MaterialsStepProps {
-  /** The goal settled in the step before, shown so the learner picks materials for it. */
-  goal?: string;
+export interface MaterialsOfferProps {
   value: string[];
   onChange: (sourceIds: string[]) => void;
-  onNext: () => void;
 }
 
-export function MaterialsStep({ goal, value, onChange, onNext }: MaterialsStepProps) {
+/** An add-on, offered once there is a map (W6): the subject is complete without it. Picking
+ * files keeps the map and teaches it from those files only. */
+export function MaterialsOffer({ value, onChange }: MaterialsOfferProps) {
   // `useAllSources`, not `useSources`. The two differ in what they mean by `undefined`: the
   // New Chat picker's hook reads it as "no subject chosen yet" and disables itself, so passing
   // it here meant the query never ran. The step rendered neither the list nor its own "no
@@ -31,19 +30,25 @@ export function MaterialsStep({ goal, value, onChange, onNext }: MaterialsStepPr
   }
 
   return (
-    <div className="flex w-full flex-col gap-6">
-      <div className="flex flex-col gap-2">
-        <h1 className="text-h1">Add learning materials</h1>
-        {goal && <p className="text-body">Goal: {goal}</p>}
-        <p className="text-caption text-base-content/70">
-          Optional. Pick files to build the curriculum from, or press Next to go without.
-        </p>
-      </div>
+    <details className="rounded-box bg-base-100 border-base-300 border px-4 py-3">
+      <summary className="text-body cursor-pointer font-medium">
+        Want to limit this to your own material?
+        {value.length > 0 && (
+          <span className="text-caption text-base-content/70 ml-2 font-normal">
+            {value.length} {value.length === 1 ? "file" : "files"} picked
+          </span>
+        )}
+      </summary>
+      <p className="text-caption text-base-content/70 pt-2 pb-4">
+        Guru finds sources by itself, so you can skip this. If you pick files, Guru keeps this map
+        and teaches it only from them. You can also add files later.
+      </p>
 
       <div className="flex flex-col gap-3">
         <div className="flex items-center justify-between">
           <p className="text-body font-medium">Your materials</p>
           <button
+            type="button"
             onClick={() => setShowUploadForm(!showUploadForm)}
             className="btn btn-ghost btn-sm gap-1"
           >
@@ -55,9 +60,7 @@ export function MaterialsStep({ goal, value, onChange, onNext }: MaterialsStepPr
         {isLoading && <p className="text-caption text-base-content/70">Loading…</p>}
 
         {!isLoading && sources && sources.length === 0 && (
-          <p className="text-caption text-base-content/70">
-            No materials yet. Upload one to get started, or proceed without materials.
-          </p>
+          <p className="text-caption text-base-content/70">No materials yet.</p>
         )}
 
         {!isLoading && sources && sources.length > 0 && (
@@ -90,12 +93,6 @@ export function MaterialsStep({ goal, value, onChange, onNext }: MaterialsStepPr
           </div>
         )}
       </div>
-
-      <div className="flex justify-end gap-3">
-        <button onClick={onNext} className="btn btn-primary">
-          Next
-        </button>
-      </div>
-    </div>
+    </details>
   );
 }

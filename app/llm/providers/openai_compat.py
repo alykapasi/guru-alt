@@ -23,12 +23,14 @@ from app.llm.types import (
     EmbedResult,
     ImagePart,
     JsonSchema,
+    SearchResponse,
     TextPart,
     ToolCall,
     ToolDef,
     ToolResultPart,
     ToolUsePart,
     Usage,
+    WebResult,
 )
 
 log = structlog.get_logger(__name__)
@@ -91,6 +93,8 @@ class OpenAICompatProvider:
         self, *, name: str, base_url: str, api_key: str, timeout: float, max_retries: int
     ) -> None:
         self.name = name
+        # The web plugin is OpenRouter's own; Ollama has nothing like it.
+        self.supports_search = name == "openrouter"
         # Ollama ignores the key but the SDK requires a non-empty string.
         self._client = AsyncOpenAI(
             base_url=base_url,
@@ -235,6 +239,53 @@ class OpenAICompatProvider:
         return ChatResponse(
             content=content, usage=usage, model=model, tool_calls=tool_calls, truncated=truncated
         )
+
+    async def search(
+        self,
+        *,
+        model: str,
+        query: str,
+        system: str,
+        sites: Sequence[str],
+        max_results: int,
+        max_tokens: int,
+    ) -> SearchResponse:
+        """A completion with OpenRouter's web plugin on: one Exa search, always made. Their docs
+        prefer the ``openrouter:web_search`` tool now, but there the model decides whether to
+        search and how often, and what a component's sources cost has to be known beforehand."""
+        plugin: dict[str, Any] = {"id": "web", "engine": "exa", "max_results": max_results}
+        if sites:
+            plugin["include_domains"] = list(sites)
+        with translated(refusal):
+            resp = await self._client.chat.completions.create(
+                model=model,
+                messages=cast(
+                    Any,
+                    self._payload([ChatMessage(role=ChatRole.USER, content=query)], system),
+                ),
+                max_tokens=max_tokens,
+                extra_body={"plugins": [plugin]},
+            )
+        message = resp.choices[0].message
+        _warn_if_truncated(resp.choices[0].finish_reason, model=model, streaming=False)
+        results = [
+            WebResult(
+                url=cited.url,
+                title=cited.title or cited.url,
+                # An OpenRouter extra the SDK's type does not name; absent on some results.
+                excerpt=getattr(cited, "content", None) or "",
+            )
+            for note in message.annotations or []
+            if note.type == "url_citation" and (cited := note.url_citation) is not None
+        ]
+        usage = Usage(searches=1)
+        if resp.usage is not None:
+            usage = Usage(
+                input_tokens=resp.usage.prompt_tokens,
+                output_tokens=resp.usage.completion_tokens,
+                searches=1,
+            )
+        return SearchResponse(content=message.content or "", results=results, usage=usage)
 
     async def stream(
         self,

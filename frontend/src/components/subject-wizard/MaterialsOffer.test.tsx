@@ -1,11 +1,10 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { MaterialsStep } from "./MaterialsStep";
+import { MaterialsOffer } from "./MaterialsOffer";
 import { stillIngesting } from "../../api/hooks";
 
-/** Grounding a curriculum in the learner's own documents is the reason uploads exist, and this
- * step is the only place in the product where that choice is offered.
+/** Limiting a new subject to the learner's own documents is offered here and nowhere else.
  *
  * These stub `fetch` rather than the hook, deliberately. The defect that prompted them was not
  * in the rendering at all — the step called a hook that disables itself when given no subject,
@@ -36,7 +35,7 @@ function renderStep() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <MaterialsStep value={[]} onChange={() => {}} onNext={() => {}} />
+      <MaterialsOffer value={[]} onChange={() => {}} />
     </QueryClientProvider>,
   );
 }
@@ -45,7 +44,7 @@ beforeEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("choosing material to build a subject from", () => {
+describe("choosing material to limit a subject to", () => {
   it("offers an uploaded document to select", async () => {
     vi.stubGlobal(
       "fetch",

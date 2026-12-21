@@ -3,7 +3,7 @@
 from collections.abc import AsyncIterator, Sequence
 from typing import Protocol, runtime_checkable
 
-from app.llm.types import ChatChunk, ChatMessage, ChatResponse, EmbedResult, ToolDef
+from app.llm.types import ChatChunk, ChatMessage, ChatResponse, EmbedResult, SearchResponse, ToolDef
 
 
 @runtime_checkable
@@ -39,3 +39,18 @@ class LLMProvider(Protocol):
     ) -> AsyncIterator[ChatChunk]: ...
 
     async def embed(self, *, model: str, texts: Sequence[str]) -> EmbedResult: ...
+
+
+class SearchProvider(Protocol):
+    """A provider that can also search the web (``supports_search``)."""
+
+    async def search(
+        self,
+        *,
+        model: str,
+        query: str,
+        system: str,
+        sites: Sequence[str],
+        max_results: int,
+        max_tokens: int,
+    ) -> SearchResponse: ...

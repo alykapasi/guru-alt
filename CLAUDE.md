@@ -193,6 +193,13 @@ See MASTERPLAN §7 for the full decision table + rationale. The load-bearing one
   unaided answer gets a cold retention check in its review queue (S14). Transfer is an unaided
   correct answer in a catalogue setting (`app/learning/transfer.py`) no earlier attempt used,
   checked after retention; it is shown as evidence and not required for achievement.
+- **A subject starts from a goal alone, and says what it rests on** (W6, V22) — a broad goal gets
+  a coarse map in two model calls; `app/services/branches.py` maps one branch at a time.
+  Grounding (`app/learning/sourcing.py`) is derived from what is attached, never stored. In
+  subjects with `grounding_tracked`, an answer on an unsourced component counts for half and
+  cannot make it mastered. Sources come from uploads or one background search
+  (`app/services/sourcing.py`, role `SEARCH`, off by default); nothing else reaches the web. See
+  [docs/RUNBOOK.md](docs/RUNBOOK.md) §23.
 - **A cross-subject link needs two agreements** (S24) — an endorsement (admin for curated
   pairs, the `SMART` judge for private ones) and the learner's own acceptance. A shared name
   never links anything, and an accepted link gives only a provisional head start that real

@@ -45,6 +45,7 @@ def _role_specs(settings: Settings) -> dict[str, str]:
         "GURU_MODEL_GENIUS": settings.model_genius,
         "GURU_MODEL_VISION": settings.model_vision,
         "GURU_MODEL_EMBED": settings.model_embed,
+        "GURU_MODEL_SEARCH": settings.model_search,
     }
     return {name: spec.split(":", 1)[0].strip().lower() for name, spec in names.items()}
 

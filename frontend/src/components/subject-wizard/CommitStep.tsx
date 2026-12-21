@@ -37,6 +37,7 @@ export function CommitStep({ curriculum, sourceIds, onBack }: CommitStepProps) {
       subject_description: curriculum.subject_description || null,
       topics: curriculum.topics,
       source_ids: sourceIds.length ? sourceIds : null,
+      sources_only: sourceIds.length > 0,
       // Carried straight back from the generation. The learner may have edited the topics
       // above; this says which generation they started from, and the server decides from its
       // own record whether that one read their uploads.
@@ -85,6 +86,11 @@ export function CommitStep({ curriculum, sourceIds, onBack }: CommitStepProps) {
               <p className="text-h3">{totalKCs}</p>
             </div>
           </div>
+          <p className="text-caption text-base-content/70">
+            {sourceIds.length > 0
+              ? `Taught only from your ${sourceIds.length === 1 ? "file" : `${sourceIds.length} files`}.`
+              : "Guru looks for sources once this is created."}
+          </p>
         </div>
       </div>
 

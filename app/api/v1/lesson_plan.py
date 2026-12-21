@@ -5,7 +5,7 @@ import uuid
 
 from fastapi import APIRouter, HTTPException, status
 
-from app.api.deps import CurrentLearner, LLMClientDep, SessionDep
+from app.api.deps import BranchEnqueuerDep, CurrentLearner, LLMClientDep, SessionDep
 from app.learning import lesson_plan as engine
 from app.schemas.lesson_plan import (
     DetourDecisionSubmit,
@@ -14,6 +14,7 @@ from app.schemas.lesson_plan import (
     LessonPlanRead,
     LessonPlanSubmit,
 )
+from app.services import branches as branches_svc
 from app.services import knowledge as knowledge_svc
 from app.services import lesson_plan as svc
 
@@ -36,11 +37,15 @@ async def generate_lesson_plan(
 
 
 @router.get("/subjects/{subject_id}/lesson-plan", response_model=LessonPlanRead)
-async def get_lesson_plan(subject_id: uuid.UUID, session: SessionDep, learner: CurrentLearner):
+async def get_lesson_plan(
+    subject_id: uuid.UUID, session: SessionDep, learner: CurrentLearner, map_next: BranchEnqueuerDep
+):
     await knowledge_svc.require_visible_subject(session, subject_id, learner.id)
     plan = await svc.get_lesson_plan(session, learner.id, subject_id)
     if plan is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "no lesson plan for this subject yet")
+    # The one place every answer leads back to, so a plan running low gets its next branch (W6).
+    await branches_svc.map_ahead(session, map_next, plan)
     return await svc.plan_read(session, plan)
 
 

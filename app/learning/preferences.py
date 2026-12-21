@@ -48,6 +48,10 @@ CATALOG: dict[str, PreferenceSpec] = {
         # Whether Guru may check a likely gap without asking first (W3/W4). Off: it offers.
         # Never switched on by inference; Guru may only offer the switch.
         PreferenceSpec("auto_probe", ("off", "on"), "off", "Checking a likely gap"),
+        # How far a search for sources may go (W6). Each option includes the ones before it.
+        PreferenceSpec(
+            "search_depth", ("reference", "trusted", "wide"), "trusted", "How far to search"
+        ),
     )
 }
 

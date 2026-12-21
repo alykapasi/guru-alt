@@ -115,6 +115,23 @@ stateDiagram-v2
   harmless, because retrieval drops archived sources anyway.
 - Finding 6: the retag task is a second writer outside the claim.
 
+## Topic branch (`topics.mapped` + `expanding_at` + `sourcing`): added with W6
+
+```mermaid
+stateDiagram-v2
+    [*] --> Unmapped: broad goal, a branch with a scope only
+    [*] --> Mapped: starting branch, or a narrow goal
+    Unmapped --> Mapping: expand claims it (expanding_at)
+    Mapping --> Mapped: components written
+    Mapping --> Unmapped: model failed, or the claim is over 5 minutes old
+    Mapped --> pending: search asked for
+    pending --> done: pages attached, or none found
+    pending --> failed: search error (learner can ask again)
+    [*] --> off: no search model set
+```
+
+`mapped` never goes back to false.
+
 ## Learner account (`suspended_at`, `deletion_requested_at`, `deletion_due_at`)
 
 ```mermaid

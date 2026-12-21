@@ -49,7 +49,10 @@ async def snapshot_of(session: AsyncSession, subject: Subject, author: Learner) 
     """
     topics = list(
         await session.scalars(
-            select(Topic).where(Topic.subject_id == subject.id).order_by(Topic.slug)
+            # A branch not mapped yet has nothing in it to review or to study (W6).
+            select(Topic)
+            .where(Topic.subject_id == subject.id, Topic.mapped.is_(True))
+            .order_by(Topic.slug)
         )
     )
     topic_ids = [topic.id for topic in topics]

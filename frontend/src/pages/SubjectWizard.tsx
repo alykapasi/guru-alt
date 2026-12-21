@@ -1,24 +1,21 @@
 import { useState } from "react";
 import { AlertCircle, Loader } from "lucide-react";
-import { MaterialsStep } from "../components/subject-wizard/MaterialsStep";
 import { GoalStep } from "../components/subject-wizard/GoalStep";
 import { ReviewStep } from "../components/subject-wizard/ReviewStep";
 import { CommitStep } from "../components/subject-wizard/CommitStep";
 import type { CurriculumProposal } from "../api/onboarding";
 import { useGenerateCurriculum, useGoalSession } from "../api/onboarding";
 
-type WizardStep = "goal" | "materials" | "review" | "commit";
+type WizardStep = "goal" | "review" | "commit";
 
 const STEPS: { key: WizardStep; label: string }[] = [
   { key: "goal", label: "Goal" },
-  { key: "materials", label: "Materials" },
   { key: "review", label: "Review" },
   { key: "commit", label: "Create" },
 ];
 
-/** A new subject: the goal first (what the learner wants to learn), then optional materials,
- * then the curriculum built from both. Generation starts on leaving Materials, since it reads
- * the materials chosen there. */
+/** A new subject starts from a goal alone (W6): agree the goal, look over the map Guru drew for
+ * it, create it. Limiting it to the learner's own files is an offer on the review step. */
 export function SubjectWizard() {
   const [step, setStep] = useState<WizardStep>("goal");
   const [materials, setMaterials] = useState<string[]>([]);
@@ -29,19 +26,12 @@ export function SubjectWizard() {
 
   function handleGoalCommitted(g: string) {
     setGoal(g);
-    setStep("materials");
+    setStep("review");
+    build(g);
   }
 
-  function build() {
-    generate.mutate(
-      { goal, sourceIds: materials.length ? materials : null },
-      {
-        onSuccess: (proposal) => {
-          setCurriculum(proposal);
-          setStep("review");
-        },
-      },
-    );
+  function build(g: string) {
+    generate.mutate({ goal: g, sourceIds: null }, { onSuccess: setCurriculum });
   }
 
   const reached = STEPS.findIndex((s) => s.key === step);
@@ -83,36 +73,35 @@ export function SubjectWizard() {
         />
       )}
 
-      {step === "materials" &&
-        (generate.isPending ? (
-          <div className="flex w-full flex-col items-center justify-center gap-4 py-16">
-            <Loader className="text-primary animate-spin" size={32} />
-            <p className="text-body text-base-content/70">Designing your curriculum…</p>
-          </div>
-        ) : (
-          <>
-            {generate.isError && (
-              <div className="w-full">
-                <div className="rounded-box border-error bg-base-100 flex items-start gap-3 border p-4">
-                  <AlertCircle size={16} className="text-error shrink-0 mt-0.5" />
-                  <p className="text-caption text-error">
-                    Couldn't design the curriculum. Press Next to try again.
-                  </p>
-                </div>
-              </div>
-            )}
-            <MaterialsStep goal={goal} value={materials} onChange={setMaterials} onNext={build} />
-          </>
-        ))}
+      {step === "review" && !curriculum && (
+        <div role="status" className="flex w-full flex-col items-center gap-4 py-16">
+          {generate.isError ? (
+            <>
+              <p className="text-body text-error flex items-center gap-2">
+                <AlertCircle size={16} className="shrink-0" aria-hidden />
+                Couldn't map this out.
+              </p>
+              <button type="button" className="btn btn-primary" onClick={() => build(goal)}>
+                Try again
+              </button>
+            </>
+          ) : (
+            <>
+              <Loader className="text-primary animate-spin" size={32} aria-hidden />
+              <p className="text-body text-base-content/70">Mapping out what to learn…</p>
+            </>
+          )}
+        </div>
+      )}
 
       {step === "review" && curriculum && (
         <ReviewStep
           curriculum={curriculum}
           goal={goal}
           sourceIds={materials}
+          onSourceIdsChange={setMaterials}
           onChange={setCurriculum}
           onNext={() => setStep("commit")}
-          onBack={() => setStep("materials")}
         />
       )}
 

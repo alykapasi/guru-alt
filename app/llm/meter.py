@@ -106,15 +106,18 @@ class Reservation:
     provider: str
     model: str
     input_tokens: int
+    searches: int = 0
 
 
 def _hash(system: str | None) -> str | None:
     return hashlib.sha256(system.encode()).hexdigest()[:16] if system else None
 
 
-def _estimate(provider: str, model: str, *, input_chars: int, max_output: int) -> Estimate:
+def _estimate(
+    provider: str, model: str, *, input_chars: int, max_output: int, searches: int = 0
+) -> Estimate:
     input_tokens = max(1, input_chars // 4)
-    usage = Usage(input_tokens=input_tokens, output_tokens=max_output)
+    usage = Usage(input_tokens=input_tokens, output_tokens=max_output, searches=searches)
     return Estimate(input_tokens, max_output, price_usd(provider, model, usage))
 
 
@@ -126,13 +129,16 @@ async def open_call(
     system: str | None,
     input_chars: int,
     max_output: int,
+    searches: int = 0,
 ) -> Reservation:
     """Admit the call and write its pending row. Raises ``BudgetExceeded`` when refused."""
     from app.models.chat import LLMCall
     from app.services.llm_log import accounting_session
 
     who: Attribution = current()
-    estimate = _estimate(provider, model, input_chars=input_chars, max_output=max_output)
+    estimate = _estimate(
+        provider, model, input_chars=input_chars, max_output=max_output, searches=searches
+    )
     row_id = uuid.uuid4()
     try:
         # Shielded: a cancellation landing mid-transaction must not strand a reservation half
@@ -165,8 +171,8 @@ async def open_call(
         raise
     except Exception as exc:  # bookkeeping must not become an outage
         log.error("llm.call_not_recorded", role=role, model=model, error=type(exc).__name__)
-        return Reservation(None, provider, model, estimate.input_tokens)
-    return Reservation(row_id, provider, model, estimate.input_tokens)
+        return Reservation(None, provider, model, estimate.input_tokens, searches)
+    return Reservation(row_id, provider, model, estimate.input_tokens, searches)
 
 
 async def _update(reservation: Reservation, **values: object) -> None:
@@ -216,7 +222,9 @@ async def settle(reservation: Reservation, usage: Usage) -> None:
 
 
 async def fail(reservation: Reservation, exc: BaseException) -> None:
-    usage = Usage(input_tokens=reservation.input_tokens, output_tokens=0)
+    usage = Usage(
+        input_tokens=reservation.input_tokens, output_tokens=0, searches=reservation.searches
+    )
     # A provider refusal records which (S49); anything else its class name, never its message.
     kind = exc.code if isinstance(exc, ProviderUnavailable) else type(exc).__name__
     log.info("llm.call", model=reservation.model, status="failed", error_kind=kind)

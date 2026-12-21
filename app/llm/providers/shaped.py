@@ -36,7 +36,16 @@ from collections.abc import AsyncIterator, Callable, Sequence
 from dataclasses import dataclass
 
 from app.llm.providers.fake import FakeProvider, FakeTurn
-from app.llm.types import ChatChunk, ChatMessage, ChatResponse, ToolDef, text_of
+from app.llm.types import (
+    ChatChunk,
+    ChatMessage,
+    ChatResponse,
+    SearchResponse,
+    ToolDef,
+    Usage,
+    WebResult,
+    text_of,
+)
 
 # A response with at least this many words counts as an attempt and is scored as a pass. Crude
 # and deliberately so: this is a switch a journey can throw from the composer, not a grader.
@@ -120,6 +129,43 @@ def _curriculum(prompt: str) -> str:
                     "kcs": [kc(entry) for entry in _CURRICULUM_KCS[2:]],
                 },
             ],
+        }
+    )
+
+
+# --- the coarse map (W6) ----------------------------------------------------------------------
+
+
+def _outline(prompt: str) -> str:
+    """Narrow, unless the learner asked for a change: that is the sentence a journey types to
+    get a map of branches, because the goal itself always arrives as the gate's fixed reply."""
+    goal = _labelled(prompt, "Goal:") or "An unnamed subject"
+    broad = bool(_labelled(prompt, "The learner's change:"))
+    names = ("Foundations", "History", "Key debates", "Methods", "Where it is going")
+    return json.dumps(
+        {
+            "broad": broad,
+            "subject_name": goal[:120],
+            "subject_description": f"Everything needed to: {goal}"[:500],
+            "stakes": "curiosity",
+            "branches": [{"name": n, "scope": f"What {n.lower()} covers."} for n in names]
+            if broad
+            else [],
+            "start": names[0],
+            "left_out": "Specialist research topics." if broad else "",
+        }
+    )
+
+
+def _branch(prompt: str) -> str:
+    branch = _labelled(prompt, "Branch to break down:") or "This branch"
+    first, second = f"{branch}: the basics", f"{branch}: in practice"
+    return json.dumps(
+        {
+            "kcs": [
+                {"name": first, "description": f"The core of {branch}.", "requires": []},
+                {"name": second, "description": f"{branch} applied.", "requires": [first]},
+            ]
         }
     )
 
@@ -300,6 +346,8 @@ def _lesson(system: str) -> str:
 # neither is matched on it: they are told apart by the clause that differs.
 SHAPES: tuple[Shape, ...] = (
     Shape("curriculum", "expert curriculum designer", _curriculum),
+    Shape("outline", "You map out what someone wants to learn", _outline),
+    Shape("branch", "You break one branch of a larger subject", _branch),
     Shape("objectives", "Select only the KCs that are the direct target", _objectives),
     Shape("mcq item", "one short multiple-choice question", _mcq),
     Shape("fill-blank item", "one fill-in-the-blank question", _fill_blank),
@@ -348,6 +396,41 @@ class ShapedProvider(FakeProvider):
     ) -> ChatResponse:
         turn = self._turn_for(system, messages)
         return ChatResponse(content=turn.text, usage=self._usage(messages, turn), model=model)
+
+    async def search(
+        self,
+        *,
+        model: str,
+        query: str,
+        system: str,
+        sites: Sequence[str],
+        max_results: int,
+        max_tokens: int,
+    ) -> SearchResponse:
+        """Two reference pages and one wider one. The first component gets both reference pages
+        and a disagreement, the second gets one, and any others get none, so a journey sees
+        every grounding state."""
+        pages = [
+            WebResult(url=f"https://{host}/article", title=title, excerpt="A short account.")
+            for host, title in (
+                ("en.wikipedia.org", "Encyclopedia article"),
+                ("www.britannica.com", "Second article"),
+                ("someones-blog.example", "A blog post"),
+            )
+        ]
+        numbers = _numbered(query)
+        both, one = [pages[0].url, pages[1].url], [pages[0].url]
+        reply = [
+            {"n": n, "urls": both if n == 1 else one, "disagreement": debate}
+            for n, debate in zip(
+                numbers[:2], ("One side says early, the other late.", ""), strict=False
+            )
+        ]
+        return SearchResponse(
+            content=json.dumps({"components": reply}),
+            results=pages[:max_results],
+            usage=Usage(input_tokens=len(query.split()), searches=1),
+        )
 
     async def stream(
         self,

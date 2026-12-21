@@ -158,6 +158,38 @@ ConceptLinkJudgeEnqueuerDep = Annotated[
     ConceptLinkJudgeEnqueuer, Depends(get_concept_link_judge_enqueuer)
 ]
 
+SourcingEnqueuer = Callable[[uuid.UUID], Awaitable[None]]
+
+
+async def _enqueue_sourcing(topic_id: uuid.UUID) -> None:
+    from app.workers.tasks import source_topic_task  # lazy: avoids an import cycle
+
+    await source_topic_task.kiq(str(topic_id))
+
+
+def get_sourcing_enqueuer() -> SourcingEnqueuer:
+    """Returns the callable that queues a source search for a topic. Overridden in tests."""
+    return _enqueue_sourcing
+
+
+SourcingEnqueuerDep = Annotated[SourcingEnqueuer, Depends(get_sourcing_enqueuer)]
+
+BranchEnqueuer = Callable[[uuid.UUID], Awaitable[None]]
+
+
+async def _enqueue_branch(subject_id: uuid.UUID) -> None:
+    from app.workers.tasks import map_next_branch_task  # lazy: avoids an import cycle
+
+    await map_next_branch_task.kiq(str(subject_id))
+
+
+def get_branch_enqueuer() -> BranchEnqueuer:
+    """Returns the callable that queues mapping a subject's next branch. Overridden in tests."""
+    return _enqueue_branch
+
+
+BranchEnqueuerDep = Annotated[BranchEnqueuer, Depends(get_branch_enqueuer)]
+
 
 _BEARER_PREFIX = "bearer "
 

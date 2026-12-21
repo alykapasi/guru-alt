@@ -16,7 +16,7 @@ import sys
 import uuid
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
-from typing import Literal, Protocol, runtime_checkable
+from typing import Literal, NamedTuple, Protocol, runtime_checkable
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import (
@@ -43,6 +43,7 @@ from app.learning import rollup as rollups
 from app.learning.diagnosis import ACTIONABLE, FailureKind
 from app.learning.mastery_policy import (
     DEFAULT_STAKES,
+    UNSOURCED_REASON,
     MasteryPolicy,
     Stakes,
     effective_stakes,
@@ -57,9 +58,10 @@ from app.learning.tracer import (
     aggregate,
 )
 from app.models.assessment import EvidenceKind, Item
-from app.models.knowledge import KC, KCEdge, Subject, Topic
+from app.models.knowledge import KC, KCEdge, KCSource, Subject, Topic
 from app.models.learning import LearnerKCState, LearningEvent
 from app.models.preference import LearnerPreference
+from app.models.source import Chunk, ChunkKC, Source
 
 _SECONDS_PER_DAY = 86_400.0
 
@@ -359,16 +361,43 @@ STAKES_KEY = "stakes"
 (W5). Not in the settings catalog: it has a floor, and ``services.stakes`` is what sets it."""
 
 
-async def stakes_by_kc(
+def _unsourced_clause(learner_id: uuid.UUID) -> ColumnElement[bool]:
+    """A component resting on the model's knowledge alone, for this learner (W6): no web source,
+    and none of their own passages tagged to it. Only in subjects that track it."""
+    has_source = select(KCSource.id).where(KCSource.kc_id == KC.id).exists()
+    has_passage = (
+        select(ChunkKC.chunk_id)
+        .join(Chunk, Chunk.id == ChunkKC.chunk_id)
+        .join(Source, Source.id == Chunk.source_id)
+        .where(
+            ChunkKC.kc_id == KC.id,
+            Source.learner_id == learner_id,
+            Source.archived_at.is_(None),
+            Chunk.superseded_at.is_(None),
+        )
+        .exists()
+    )
+    return and_(Subject.grounding_tracked.is_(True), ~has_source, ~has_passage)
+
+
+class JudgedAt(NamedTuple):
+    """What a component is judged by for one learner, besides their own answers."""
+
+    stakes: Stakes = DEFAULT_STAKES
+    unsourced: bool = False
+
+
+async def judged_at(
     session: AsyncSession, learner_id: uuid.UUID, kc_ids: Collection[uuid.UUID]
-) -> dict[uuid.UUID, Stakes]:
-    """The stakes level each component is judged at for this learner (W5): its subject's,
-    or the learner's own choice for that subject. A component not found gets the default."""
-    levels = dict.fromkeys(kc_ids, DEFAULT_STAKES)
-    if not levels:
-        return levels
+) -> dict[uuid.UUID, JudgedAt]:
+    """The stakes level each component is judged at (W5): its subject's, or the learner's own
+    choice for that subject; and whether anything stands behind it (W6). A component not found
+    gets the defaults."""
+    found = dict.fromkeys(kc_ids, JudgedAt())
+    if not found:
+        return found
     rows = await session.execute(
-        select(KC.id, Subject.stakes, LearnerPreference.value)
+        select(KC.id, Subject.stakes, LearnerPreference.value, _unsourced_clause(learner_id))
         .join(Topic, Topic.id == KC.topic_id)
         .join(Subject, Subject.id == Topic.subject_id)
         .outerjoin(
@@ -379,11 +408,20 @@ async def stakes_by_kc(
                 LearnerPreference.key == STAKES_KEY,
             ),
         )
-        .where(KC.id.in_(list(levels)))
+        .where(KC.id.in_(list(found)))
     )
-    for kc_id, subject, chosen in rows:
-        levels[kc_id] = effective_stakes(parse_stakes(subject), parse_stakes(chosen))
-    return levels
+    for kc_id, subject, chosen, unsourced in rows:
+        found[kc_id] = JudgedAt(
+            effective_stakes(parse_stakes(subject), parse_stakes(chosen)), bool(unsourced)
+        )
+    return found
+
+
+async def stakes_by_kc(
+    session: AsyncSession, learner_id: uuid.UUID, kc_ids: Collection[uuid.UUID]
+) -> dict[uuid.UUID, Stakes]:
+    """Just the stakes level of each component."""
+    return {kc: at.stakes for kc, at in (await judged_at(session, learner_id, kc_ids)).items()}
 
 
 class KCStanding(BaseModel):
@@ -416,6 +454,9 @@ class KCStanding(BaseModel):
     inferred_weight: float = 0.0
 
     stakes: Stakes = DEFAULT_STAKES
+    # Nothing but the model's own knowledge behind it (W6): it may be moved on from, and is
+    # never called mastered until a source attaches.
+    unsourced: bool = False
 
     @property
     def policy(self) -> MasteryPolicy:
@@ -441,13 +482,26 @@ class KCStanding(BaseModel):
             return rollups.KCStatus.UNTESTED
         if self.achieved_at is not None:
             return rollups.KCStatus.MASTERED
-        if self.ready and evidence is not None and evidence.meets(self.policy):
+        if (
+            self.ready
+            and not self.unsourced
+            and evidence is not None
+            and evidence.meets(self.policy)
+        ):
             return rollups.KCStatus.MASTERED
         return rollups.KCStatus.IN_PROGRESS
 
     def reason(self, evidence: "KCEvidence | None", *, now: datetime) -> str | None:
         """Why this is not mastered yet, in one line (``mastery_policy.status_reason``)."""
         first = evidence.first_unassisted_at if evidence is not None else None
+        if (
+            self.unsourced
+            and self.ready
+            and self.achieved_at is None
+            and evidence is not None
+            and evidence.meets(self.policy)
+        ):
+            return UNSOURCED_REASON
         return status_reason(
             self.status(evidence),
             self.policy,
@@ -485,7 +539,7 @@ async def kc_standings(
             )
         )
     ).all()
-    stakes = await stakes_by_kc(session, learner_id, kc_ids)
+    judged = await judged_at(session, learner_id, kc_ids)
     by_kc = {
         state.kc_id: KCStanding(
             kc_id=state.kc_id,
@@ -500,7 +554,8 @@ async def kc_standings(
             inferred_at=state.inferred_at,
             measured_weight=state.measured_weight,
             inferred_weight=state.inferred_weight,
-            stakes=stakes[state.kc_id],
+            stakes=judged[state.kc_id].stakes,
+            unsourced=judged[state.kc_id].unsourced,
         )
         for state in states
     }
@@ -513,7 +568,8 @@ async def kc_standings(
                 at_measurement=Estimate(),
                 current=Estimate(),
                 achieved_at=None,
-                stakes=stakes[kc_id],
+                stakes=judged[kc_id].stakes,
+                unsourced=judged[kc_id].unsourced,
             ),
         )
         for kc_id in kc_ids
@@ -568,6 +624,8 @@ async def _record_achievements(
     ]
     if not candidates:
         return
+    judged = await judged_at(session, learner_id, [state.kc_id for state in candidates])
+    candidates = [state for state in candidates if not judged[state.kc_id].unsourced]
     evidence = await kc_evidence(session, learner_id, [state.kc_id for state in candidates])
     for state in candidates:
         found = evidence.get(state.kc_id)
@@ -728,6 +786,11 @@ async def record_observation(
         await _lock_states(
             session, obs.learner_id, set(obs.kc_weights) | {e.prereq for e in upstream}
         )
+    judged = (
+        await judged_at(session, obs.learner_id, list(obs.kc_weights))
+        if obs.evidence_kind is not EvidenceKind.SELF_REPORTED
+        else {}
+    )
     # Ascending id, so two multi-component answers take their row locks in the same order and
     # neither can hold a row the other is waiting on (S34).
     for kc_id, raw_w in sorted(obs.kc_weights.items()):
@@ -798,6 +861,7 @@ async def record_observation(
                 if rules.new_setting_weight != 1.0
                 else None
             ),
+            unsourced=judged[kc_id].unsourced,
         )
         capped = evidence.cap_factor(
             rules,
@@ -897,7 +961,7 @@ async def record_observation(
         updated.append(state)
     await session.flush()
     await _confirm_transfers(session, obs.learner_id, demonstrated_states, now=now)
-    stakes = await stakes_by_kc(session, obs.learner_id, [s.kc_id for s in demonstrated_states])
+    stakes = {kc_id: at.stakes for kc_id, at in judged.items()}
     await _record_achievements(
         session, obs.learner_id, demonstrated_states, stakes, now=now, estimator=estimator
     )

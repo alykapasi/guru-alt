@@ -31,6 +31,9 @@ _PRICES: dict[str, tuple[float, float]] = {
     "jev-1": (0.042, 0.0),
 }
 
+SEARCH_FEE_USD = 0.007
+"""OpenRouter's charge for one Exa web search of up to ten results, on top of tokens (W6)."""
+
 _warned: set[str] = set()
 
 
@@ -50,11 +53,16 @@ def price_usd(provider: str, model: str, usage: Usage) -> float | None:
     """
     if provider in LOCAL_PROVIDERS:
         return 0.0
+    fee = usage.searches * SEARCH_FEE_USD
+    # OpenRouter writes a version with a dot (claude-haiku-4.5) where Anthropic uses a dash.
+    name = model.replace(".", "-")
     for key, (price_in, price_out) in _PRICES.items():
-        if key in model:
+        if key in name:
             return (
-                usage.input_tokens / 1_000_000 * price_in
+                fee
+                + usage.input_tokens / 1_000_000 * price_in
                 + usage.output_tokens / 1_000_000 * price_out
             )
     _warn_once(provider, model)
-    return None
+    # The search fee is known even when the model's price is not: a floor, not a guess.
+    return fee or None

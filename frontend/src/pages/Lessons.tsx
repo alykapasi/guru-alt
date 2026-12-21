@@ -14,6 +14,7 @@ import { LessonPlanPanel } from "../components/lessons/LessonPlanPanel";
 import { useStartPractice } from "../hooks/useStartPractice";
 import { CurriculumIssuesPanel } from "../components/lessons/CurriculumIssuesPanel";
 import { ConnectionsPanel } from "../components/lessons/ConnectionsPanel";
+import { SubjectMapPanel } from "../components/lessons/SubjectMapPanel";
 import { SourceSettingsPanel } from "../components/lessons/SourceSettingsPanel";
 import { PreferenceControls } from "../components/preferences/PreferenceControls";
 import { Ring } from "../components/nav/Ring";
@@ -60,6 +61,7 @@ function SubjectPage({ subject }: { subject: Subject }) {
         <h2 className="text-h2 mb-4">Lesson plan</h2>
         <LessonPlanPanel key={subject.id} subjectId={subject.id} subjectName={subject.name} />
       </section>
+      <SubjectMapPanel subjectId={subject.id} sourcesOnly={subject.sources_only ?? false} />
       {/* Every subject, not only owned ones — a curated subject can be linked too. */}
       <ConnectionsPanel key={`links-${subject.id}`} subjectId={subject.id} />
       {subject.owner_learner_id !== null && (

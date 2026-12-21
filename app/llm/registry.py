@@ -7,10 +7,11 @@ to a `(provider, model)` from settings and dispatches. Swapping a model is a con
 import time
 from collections.abc import AsyncGenerator, Sequence
 from dataclasses import dataclass
+from typing import cast
 
 from app.core.config import Settings
 from app.llm import meter
-from app.llm.base import LLMProvider
+from app.llm.base import LLMProvider, SearchProvider
 from app.llm.providers import (
     AnthropicProvider,
     FakeProvider,
@@ -25,9 +26,15 @@ from app.llm.types import (
     EmbedResult,
     JsonSchema,
     ModelRole,
+    SearchResponse,
     ToolDef,
     text_of,
 )
+
+SEARCH_RESULTS = 10
+"""Pages asked for per search: the most the flat fee covers."""
+SEARCH_EXCERPT_CHARS = 4_000
+"""A generous guess at one page's quoted text, for reserving a search's cost before it runs."""
 
 
 class LLMConfigError(ValueError):
@@ -63,6 +70,12 @@ def _validate(providers: dict[str, LLMProvider], roles: dict[ModelRole, ModelSpe
                 f"{setting}={spec.provider}:{spec.model} names an unknown provider "
                 f"{spec.provider!r}; known providers are {', '.join(known)}"
             )
+        if role is ModelRole.SEARCH and not getattr(provider, "supports_search", False):
+            usable = [p for p in known if getattr(providers[p], "supports_search", False)]
+            raise LLMConfigError(
+                f"{setting} routes to {spec.provider!r}, which cannot search the web; "
+                f"use one of {', '.join(usable)}"
+            )
         if role is ModelRole.EMBED and not provider.supports_embeddings:
             usable = [p for p in known if providers[p].supports_embeddings]
             raise LLMConfigError(
@@ -71,7 +84,7 @@ def _validate(providers: dict[str, LLMProvider], roles: dict[ModelRole, ModelSpe
             )
 
 
-def _timed[T: (ChatResponse, EmbedResult)](result: T, started: float) -> T:
+def _timed[T: (ChatResponse, EmbedResult, SearchResponse)](result: T, started: float) -> T:
     """Attach the elapsed provider time to the usage travelling with ``result``.
 
     Measured here rather than at each call site: this is the one place every non-streaming
@@ -233,6 +246,45 @@ class LLMClient:
             if not closed:
                 await meter.partial(reservation, delivered)
 
+    @property
+    def can_search(self) -> bool:
+        """Whether a web search is configured (``GURU_MODEL_SEARCH``). Off by default."""
+        return ModelRole.SEARCH in self._roles
+
+    async def search(
+        self, query: str, *, system: str, sites: Sequence[str] = (), max_tokens: int = 1024
+    ) -> SearchResponse:
+        """One web search, and the model's reading of what it found (W6). Limited to ``sites``
+        when any are given. Recorded and capped like every other paid call, its fee included."""
+        spec = self._roles[ModelRole.SEARCH]
+        provider = self._providers[spec.provider]
+        reservation = await meter.open_call(
+            ModelRole.SEARCH.value,
+            spec.provider,
+            spec.model,
+            system=system,
+            # The pages found are read by the model too, and are billed as input.
+            input_chars=len(system) + len(query) + SEARCH_RESULTS * SEARCH_EXCERPT_CHARS,
+            max_output=max_tokens,
+            searches=1,
+        )
+        started = time.perf_counter()
+        try:
+            response = await cast("SearchProvider", provider).search(
+                model=spec.model,
+                query=query,
+                system=system,
+                sites=sites,
+                max_results=SEARCH_RESULTS,
+                max_tokens=max_tokens,
+            )
+        except BaseException as exc:
+            await meter.fail(reservation, exc)
+            raise
+        response = _timed(response, started)
+        await meter.settle(reservation, response.usage)
+        return response
+
     async def embed(self, role: ModelRole, texts: Sequence[str]) -> EmbedResult:
         spec = self._roles[role]
         provider = self._providers[spec.provider]
@@ -293,6 +345,8 @@ def build_llm_client(settings: Settings) -> LLMClient:
         ModelRole.VISION: _parse_spec(settings.model_vision),
         ModelRole.EMBED: _parse_spec(settings.model_embed),
     }
+    if settings.model_search:
+        roles[ModelRole.SEARCH] = _parse_spec(settings.model_search)
     return LLMClient(providers, roles)
 
 

@@ -17,6 +17,9 @@ export const OPTION_LABELS: Record<string, string> = {
   unhurried: "Unhurried",
   off: "Ask me first",
   on: "Check without asking",
+  reference: "Reference works",
+  trusted: "Trusted sources",
+  wide: "The wider web",
 };
 
 export const optionLabel = (value: string) => OPTION_LABELS[value] ?? value;
@@ -35,4 +38,7 @@ export const VALUE_CAPTIONS: Record<string, string> = {
   exploration: "Guru offers detours; you decide.",
   off: "When an answer may be down to an earlier idea, Guru offers to check it.",
   on: "When an answer may be down to an earlier idea, Guru checks it straight away.",
+  reference: "Wikipedia, Britannica and other encyclopedias and dictionaries only.",
+  trusted: "Reference works, plus universities, journals, museums and governments.",
+  wide: "Everything above, plus any other site. Those are less reliable, so on their own they never count as fully sourced.",
 };

@@ -7,10 +7,11 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, status
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.api.deps import CurrentLearner, LLMClientDep, SessionDep
 from app.core.config import get_settings
+from app.learning.curriculum_map import Branch
 from app.learning.mastery_policy import Stakes
 from app.models.publication import CurriculumProposal
 from app.services import onboarding, onboarding_sessions, turn_control
@@ -41,6 +42,9 @@ class GoalSessionResponse(BaseModel):
 class CurriculumRequest(BaseModel):
     goal: str
     source_ids: list[uuid.UUID] | None = None
+    # What to do differently, in the learner's words (W6), and the proposal it is about.
+    change: str | None = Field(default=None, max_length=500)
+    proposal_id: uuid.UUID | None = None
 
 
 class CurriculumResponse(BaseModel):
@@ -54,6 +58,9 @@ class CurriculumResponse(BaseModel):
     # What Guru took the goal to be for (W5), to confirm with the learner. Shown only: the
     # commit reads it from the proposal row, and `PUT /subjects/{id}/stakes` changes it.
     stakes: Stakes | None = None
+    # A topic with no components is a branch not mapped yet (W6). What the map leaves out, or
+    # null for a goal small enough to map whole.
+    left_out: str | None = None
 
 
 @router.post("/onboarding/goal-sessions", response_model=GoalSessionResponse)
@@ -146,19 +153,29 @@ async def generate_curriculum_endpoint(
 
     Returns: CurriculumResponse or 400 on LLM failure.
     """
-    proposal, grounded = await onboarding.generate_curriculum_for_onboarding(
+    earlier = None
+    if request.change and request.proposal_id is not None:
+        earlier = await session.get(CurriculumProposal, request.proposal_id)
+        if earlier is None or earlier.learner_id != learner.id:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "no such proposal")
+    made = await onboarding.generate_curriculum_for_onboarding(
         session=session,
         llm=llm,
         goal=request.goal,
         source_ids=request.source_ids,
         learner_id=learner.id,
+        change=request.change,
+        previous=[
+            Branch(b["name"], b["scope"]) for b in (earlier.outline if earlier else None) or []
+        ],
     )
-    if proposal is None:
+    if made is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Curriculum generation failed. Please try again.",
         )
 
+    proposal = made.curriculum
     # Convert CurriculumProposal to response format
     topics = []
     for topic in proposal.topics:
@@ -184,7 +201,14 @@ async def generate_curriculum_endpoint(
     # Written before the response goes out, so the only proposal id a client can present at
     # commit is one this server issued and whose grounding it recorded itself.
     record = CurriculumProposal(
-        learner_id=learner.id, grounded_in_sources=grounded, stakes=proposal.stakes
+        learner_id=learner.id,
+        grounded_in_sources=made.grounded,
+        stakes=proposal.stakes,
+        goal=made.goal,
+        left_out=made.outline.left_out or None if made.outline else None,
+        outline=[{"name": b.name, "scope": b.scope} for b in made.outline.branches]
+        if made.outline
+        else None,
     )
     session.add(record)
     await session.commit()
@@ -195,4 +219,5 @@ async def generate_curriculum_endpoint(
         topics=topics,
         proposal_id=record.id,
         stakes=proposal.stakes,
+        left_out=record.left_out,
     )

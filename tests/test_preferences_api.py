@@ -39,6 +39,7 @@ async def test_every_setting_is_listed_with_where_it_came_from(
         "hints",
         "pace",
         "auto_probe",
+        "search_depth",
     }
     assert by_key["pace"]["value"] == "brisk" and by_key["pace"]["source"] == "global"
     assert by_key["pace"]["global_value"] == "brisk"

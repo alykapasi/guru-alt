@@ -110,6 +110,41 @@ export function useSubjects() {
   });
 }
 
+/** Every branch of a subject and what stands behind each component (W6). Keeps asking while a
+ * search is running, so sources appear as they are attached. */
+export function useSubjectMap(subjectId: string) {
+  return useQuery({
+    queryKey: ["subject-map", subjectId],
+    queryFn: async () => {
+      const { data, error } = await api.GET("/api/v1/subjects/{subject_id}/map", {
+        params: { path: { subject_id: subjectId } },
+      });
+      if (error) throw error;
+      return data;
+    },
+    refetchInterval: (query) =>
+      query.state.data?.topics.some((t) => t.sourcing === "pending") ? 3000 : false,
+  });
+}
+
+/** Map a branch, or look for its sources again. Both answer with the whole map. */
+export function useBranchAction(subjectId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ topicId, action }: { topicId: string; action: "expand" | "sources" }) => {
+      const { data, error } = await api.POST(`/api/v1/topics/{topic_id}/${action}`, {
+        params: { path: { topic_id: topicId } },
+      });
+      if (error) throw error;
+      return data;
+    },
+    onSuccess: (map) => {
+      queryClient.setQueryData(["subject-map", subjectId], map);
+      queryClient.invalidateQueries({ queryKey: ["lesson-plan", subjectId] });
+    },
+  });
+}
+
 /** The subject's source switches (S26); refreshes the subject list the Lessons page reads. */
 export function useUpdateSourceSettings(subjectId: string) {
   const queryClient = useQueryClient();

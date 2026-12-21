@@ -12,9 +12,11 @@ from app.llm.types import (
     ChatMessage,
     ChatResponse,
     EmbedResult,
+    SearchResponse,
     ToolCall,
     ToolDef,
     Usage,
+    WebResult,
     text_of,
 )
 
@@ -36,6 +38,7 @@ class FakeProvider:
 
     name = "fake"
     supports_embeddings = True
+    supports_search = True
     deterministic = True
     """Answers without a model. `app.core.release` refuses to start production with any role
     routed to a provider marked this way — see `DETERMINISTIC_PROVIDERS`."""
@@ -46,7 +49,7 @@ class FakeProvider:
         *,
         script: Sequence[FakeTurn] | None = None,
         refuse: ProviderUnavailable | None = None,
-        refuse_calls: frozenset[str] = frozenset({"complete", "stream", "embed"}),
+        refuse_calls: frozenset[str] = frozenset({"complete", "stream", "embed", "search"}),
         refuse_after_words: int = 0,
     ) -> None:
         self._reply = reply
@@ -55,6 +58,10 @@ class FakeProvider:
         self._refuse = refuse
         self._refuse_calls = refuse_calls
         self._refuse_after_words = refuse_after_words
+        # What a web search returns, and what the model says about it: a test sets both.
+        self.web_results: list[WebResult] = []
+        self.search_reply = "{}"
+        self.searches_sent: list[tuple[str, tuple[str, ...]]] = []
         self._script = list(script) if script is not None else None
         self._call_index = 0
         # Test-only affordance: lets a test assert what a caller actually sent (e.g. that a
@@ -122,6 +129,25 @@ class FakeProvider:
         if refusal is not None:
             raise refusal
         yield ChatChunk(usage=self._usage(messages, turn), tool_calls=turn.tool_calls)
+
+    async def search(
+        self,
+        *,
+        model: str,
+        query: str,
+        system: str,
+        sites: Sequence[str],
+        max_results: int,
+        max_tokens: int,
+    ) -> SearchResponse:
+        if (refusal := self._refusal("search")) is not None:
+            raise refusal
+        self.searches_sent.append((query, tuple(sites)))
+        return SearchResponse(
+            content=self.search_reply,
+            results=self.web_results[:max_results],
+            usage=Usage(input_tokens=len(query.split()), searches=1),
+        )
 
     async def embed(self, *, model: str, texts: Sequence[str]) -> EmbedResult:
         if (refusal := self._refusal("embed")) is not None:

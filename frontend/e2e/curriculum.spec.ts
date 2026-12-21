@@ -5,7 +5,7 @@ import { expectAccessible } from "./a11y";
 
 /** The second browser journey (S58): turn a sentence into a subject you own.
  *
- * Four steps, four different failure modes, none of them visible to the suites on either side.
+ * Three steps, each with its own failure mode, none of them visible to the suites on either side.
  * The wizard's own component tests render each step against a mocked mutation, so they cannot
  * see the goal never reaching the model, the proposal arriving in a shape the review step
  * cannot edit, or the commit posting a payload the API rejects. The backend tests call
@@ -36,14 +36,6 @@ async function openWizardAtTheGoalStep(page: Page): Promise<void> {
   await expect(page.getByRole("heading", { name: "What's your learning goal?" })).toBeVisible();
 }
 
-/** Straight past materials: an empty library is the state a first user is in, and grounding
- * the curriculum in an upload is the upload journey's business, not this one's. Next is what
- * starts generation. */
-async function skipMaterials(page: Page): Promise<void> {
-  await expect(page.getByRole("heading", { name: "Add learning materials" })).toBeVisible();
-  await page.getByRole("button", { name: "Next" }).click();
-}
-
 test("a goal becomes a curriculum, and the curriculum becomes a subject", async ({ page }) => {
   const goal = `Understand eigenvalues ${Date.now()}`;
 
@@ -58,7 +50,6 @@ test("a goal becomes a curriculum, and the curriculum becomes a subject", async 
   await expect(page.getByText("Hello from the fake tutor.")).toBeVisible();
 
   await page.getByRole("button", { name: "Looks good" }).click();
-  await skipMaterials(page);
 
   // Generation is a single blocking call behind a spinner, so the wait is for the step to
   // change rather than for a stream to end.
@@ -105,7 +96,6 @@ test("the curriculum the learner edits is the curriculum that gets created", asy
   await page.getByPlaceholder(/Learn Python for data analysis/).fill(goal);
   await page.getByRole("button", { name: "Send" }).click();
   await page.getByRole("button", { name: "Looks good" }).click();
-  await skipMaterials(page);
   await expect(page.getByRole("heading", { name: "Review your curriculum" })).toBeVisible();
 
   // The review step exists so the learner can disagree with the model. An edit that is
@@ -123,4 +113,46 @@ test("the curriculum the learner edits is the curriculum that gets created", asy
   await expect(page).toHaveURL(/\/app\/lessons\?subject=[0-9a-f-]{36}/);
   await expect(page.getByText(renamed).first()).toBeVisible();
   await expect(page.getByText(goal)).toHaveCount(0);
+});
+
+/** W6: a broad goal becomes a map of branches, and the learner can see what each part of it
+ * rests on. The stand-in draws the coarse map when the learner asks for a change, because the
+ * goal it is given is always the gate's fixed reply. Its search finds two reference pages for
+ * the first component of a branch and one for the second, so both states show. */
+test("a broad subject is mapped a branch at a time, with its sources shown", async ({ page }) => {
+  const renamed = `A broad subject ${Date.now()}`;
+
+  await signIn(page);
+  await openWizardAtTheGoalStep(page);
+  await page.getByPlaceholder(/Learn Python for data analysis/).fill("Learn all of history");
+  await page.getByRole("button", { name: "Send" }).click();
+  await page.getByRole("button", { name: "Looks good" }).click();
+  await expect(page.getByRole("heading", { name: "Review your curriculum" })).toBeVisible();
+
+  await page.getByLabel("Want something different?").fill("Cover the whole field");
+  await page.getByRole("button", { name: "Change the map" }).click();
+  await expect(page.getByText("Specialist research topics.")).toBeVisible();
+  await expect(page.getByText(/^Not mapped yet/)).toHaveCount(4);
+  // Its own material is an offer, and Next does not wait for it.
+  await expect(page.getByText("Want to limit this to your own material?")).toBeVisible();
+  await expectAccessible(page);
+
+  await page.getByPlaceholder("Subject name").fill(renamed);
+  await page.getByRole("button", { name: "Next" }).click();
+  await page.getByRole("button", { name: "Create subject" }).click();
+  await expect(page).toHaveURL(/\/app\/lessons\?subject=[0-9a-f-]{36}/);
+
+  const map = page.getByRole("region", { name: "Map" });
+  await expect(map.getByText("Not mapped yet")).toHaveCount(4);
+  // The worker searches after the subject is created; the page shows it land by itself.
+  await expect(map.getByText("2 of 2 with a source")).toBeVisible({ timeout: 30_000 });
+  await map.getByText("Foundations", { exact: false }).first().click();
+  await expect(map.getByText("Sourced: 2 pages", { exact: true })).toBeVisible();
+  await expect(map.getByText("Partly sourced: 1 page")).toBeVisible();
+  await expect(map.getByText("One side says early, the other late.")).toBeVisible();
+
+  await map.getByRole("button", { name: "Map History" }).click();
+  await expect(map.getByText("Not mapped yet")).toHaveCount(3);
+  await expect(map.getByText("2 of 2 with a source")).toHaveCount(2, { timeout: 30_000 });
+  await expectAccessible(page);
 });

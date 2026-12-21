@@ -45,6 +45,7 @@ from app.services.assessment import item_to_read
 from app.services.grounding import format_grounding
 from app.services.lesson_plan import PlanGroundingContext
 from app.services.reply_format import with_reply_format
+from app.services.sourcing import teaching_note
 from app.services.turn_common import (
     TurnEvent,
     add_message,
@@ -614,7 +615,15 @@ async def run_tutor_turn(
         hits = await retrieve(
             session, llm, user_content, scope=scope, limit=get_settings().chat_grounding_limit
         )
-        grounding = format_grounding(hits, sources_only=scope.sources_only)
+        on_component = context.plan is not None and subject_id is not None
+        note = (
+            await teaching_note(
+                session, learner_id, context.plan.kc_id, sources_only=scope.sources_only
+            )
+            if on_component and context.plan is not None
+            else None
+        )
+        grounding = format_grounding(hits, sources_only=scope.sources_only, component=note)
 
     system = learner_context.compose(
         TUTOR_SYSTEM_PROMPT,
