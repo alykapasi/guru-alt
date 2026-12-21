@@ -65,6 +65,7 @@ export function MessageList({
       role="log"
       aria-live="off"
       aria-label="Conversation"
+      tabIndex={0} // so a keyboard can scroll it when nothing inside takes focus
       className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 overflow-y-auto px-4 py-8 sm:px-6"
     >
       {goal && (

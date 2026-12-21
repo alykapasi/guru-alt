@@ -193,6 +193,10 @@ See MASTERPLAN §7 for the full decision table + rationale. The load-bearing one
   unaided answer gets a cold retention check in its review queue (S14). Transfer is an unaided
   correct answer in a catalogue setting (`app/learning/transfer.py`) no earlier attempt used,
   checked after retention; it is shown as evidence and not required for achievement.
+- **The first lesson finds where to start** (W7, V23) — up to five written questions search the
+  prerequisite graph (`app/learning/starting_point.py`, pure). What they pass over is `placed`:
+  skipped, undoable, never mastered. `next_component` in `app/learning/lesson_plan.py` picks what
+  comes next, and three unaided passes in a row move the plan on with a test-out offer.
 - **A subject starts from a goal alone, and says what it rests on** (W6, V22) — a broad goal gets
   a coarse map in two model calls; `app/services/branches.py` maps one branch at a time.
   Grounding (`app/learning/sourcing.py`) is derived from what is attached, never stored. In

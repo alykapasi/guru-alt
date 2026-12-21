@@ -22,6 +22,7 @@ from app.agent.workflow import (
     workflow_config,
 )
 from app.core.config import get_settings
+from app.learning import mastery
 from app.learning.lesson_blocks import parse_blocks
 from app.llm.attribution import metered
 from app.llm.meter import CallRefused
@@ -62,6 +63,13 @@ CHECK_FIRST_SYSTEM_PROMPT = with_reply_format(
     "not give a worked example. Pose the practice problem below for the learner to attempt in "
     "their own words — do not invent a different problem, since their answer is graded against "
     "this one. If they struggle, you will teach it afterwards. Keep it brief and friendly."
+)
+
+TRY_ALONE_SYSTEM_PROMPT = with_reply_format(
+    "You are Guru, running guided practice. The learner got the last question on this right, so "
+    "this time let them try without a worked example. Pose the practice problem below for them "
+    "to attempt in their own words — do not invent a different problem, since their answer is "
+    "graded against this one. If they struggle, you will teach it afterwards. Keep it brief."
 )
 
 DELETED_DETAIL = "this conversation was deleted"
@@ -277,8 +285,23 @@ async def run_workflow_turn(
         # the unaided pass that confirms it.
         # Posed cold for a retention or transfer check (S14) too: each needs an answer given
         # without a worked example.
-        cold = step.check_first or step.retention_check or step.transfer_check
-        base_prompt = CHECK_FIRST_SYSTEM_PROMPT if cold else WORKFLOW_SYSTEM_PROMPT
+        checking = step.check_first or step.retention_check or step.transfer_check
+        # Shown how once, then asked alone (W7). Without this every round follows a worked
+        # example, so guided practice could never show that a component has become easy.
+        alone = not checking and await mastery.got_last_right(
+            session,
+            learner_id,
+            step.kc_id,
+            threshold=get_settings().detour_failure_threshold,
+        )
+        cold = checking or alone
+        base_prompt = (
+            CHECK_FIRST_SYSTEM_PROMPT
+            if checking
+            else TRY_ALONE_SYSTEM_PROMPT
+            if alone
+            else WORKFLOW_SYSTEM_PROMPT
+        )
         system = learner_context.compose(
             base_prompt,
             context,

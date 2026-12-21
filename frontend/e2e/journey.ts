@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 /** Shared arrangement for the browser journeys (S58).
  *
@@ -75,14 +75,29 @@ export async function seedSubjectWithPlan(page: Page, goal: string): Promise<str
   return subject.id;
 }
 
-/** Read a practice lesson through to its question (Stage B).
+/** The lesson itself: the message laid out in blocks, wherever the starting questions put it. */
+export function lessonOf(page: Page): Locator {
+  return page
+    .getByRole("article", { name: "Guru" })
+    .filter({ has: page.getByRole("region", { name: "Idea" }) })
+    .first();
+}
+
+/** Skip the questions a new subject opens with (W7). Finding where to start has its own
+ * journey (`welcome.spec.ts`); the others are about the lesson after it. */
+export async function startFromBeginning(page: Page): Promise<void> {
+  await page.getByRole("button", { name: "Start from the beginning" }).click();
+}
+
+/** Read a new subject's first practice lesson through to its question (Stage B).
  *
  * A session opens with a lesson laid out in blocks, and the question is held until the
  * learner has stepped to the last one. Each Continue reveals the next block; the row goes
  * away once the question is on screen. */
 export async function readLesson(page: Page): Promise<void> {
-  const lesson = page.getByRole("article", { name: "Guru" }).first();
-  await expect(lesson.getByRole("region", { name: "Idea" })).toBeVisible();
+  await startFromBeginning(page);
+  const lesson = lessonOf(page);
+  await expect(lesson).toBeVisible();
   const next = page.getByRole("button", { name: "Continue" });
   while (await next.isVisible()) await next.click();
   await expect(lesson.getByRole("region", { name: "Your turn" })).toBeVisible();

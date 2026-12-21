@@ -31,6 +31,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import CurrentLearner, EngineDep, LLMClientDep, SessionDep, SettingsDep
 from app.core.config import get_settings
 from app.learning.conversation_evidence import TurnIntent
+from app.learning.rubric_grading import RubricGradingError
+from app.learning.starting_point import MAX_QUESTIONS
 from app.llm import LLMClient
 from app.models.chat import Conversation, ConversationPhase, Message, Turn, TurnStatus
 from app.models.source import Source
@@ -42,6 +44,8 @@ from app.schemas.chat import (
     MessageRead,
     PracticeActionSubmit,
     PracticeStateRead,
+    StartingPointRead,
+    StartingPointSubmit,
     TurnRead,
 )
 from app.schemas.source import RemovalImpactRead
@@ -51,6 +55,7 @@ from app.services import knowledge as knowledge_svc
 from app.services import practice as practice_svc
 from app.services import refinement as refinement_svc
 from app.services import removal, spend_guard, turn_control, turn_lock
+from app.services import starting_point as starting_point_svc
 from app.services import turn as turn_svc
 from app.services import workflow as workflow_svc
 from app.services.assessment import item_to_read
@@ -608,6 +613,53 @@ async def practice_action(
         item=item_to_read(state.item) if state.item is not None else None,
         prompt=state.prompt,
         ended=state.ended,
+    )
+
+
+@router.post("/conversations/{conversation_id}/starting-point", response_model=StartingPointRead)
+async def find_starting_point(
+    conversation_id: uuid.UUID,
+    data: StartingPointSubmit,
+    session: SessionDep,
+    learner: CurrentLearner,
+    llm: LLMClientDep,
+    db_engine: EngineDep,
+):
+    """Find where to start in a new subject, one question at a time (W7).
+
+    Called when a session opens, and for each thing the learner does until no ``item`` comes
+    back; the lesson then opens with an ordinary message. Held under the same claim as a turn.
+    """
+    conversation = await svc.get_conversation(session, conversation_id, learner_id=learner.id)
+    if conversation is None or conversation.learner_id != learner.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "conversation not found")
+    _refuse_if_archived(conversation)
+    claim = await turn_lock.claim(db_engine, conversation_id)
+    if claim is None:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "a turn is already in progress for this conversation"
+        )
+    try:
+        asked = await starting_point_svc.take_turn(
+            session,
+            llm,
+            learner_id=learner.id,
+            conversation=conversation,
+            action=data.action,
+            text=data.text,
+            attempt_id=data.attempt_id,
+        )
+    except RubricGradingError as exc:
+        await session.rollback()
+        raise HTTPException(
+            status.HTTP_502_BAD_GATEWAY, "automatic grading failed; please retry"
+        ) from exc
+    finally:
+        await claim.release()
+    return StartingPointRead(
+        item=item_to_read(asked.item) if asked.item is not None else None,
+        number=asked.number,
+        max_questions=MAX_QUESTIONS,
     )
 
 

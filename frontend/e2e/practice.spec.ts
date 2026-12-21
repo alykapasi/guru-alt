@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { readLesson, seedSubjectWithPlan, signIn } from "./journey";
+import { lessonOf, readLesson, startFromBeginning, seedSubjectWithPlan, signIn } from "./journey";
 import { expectAccessible } from "./a11y";
 
 /** The third browser journey (S58): answer a question and see what it did to you.
@@ -77,7 +77,8 @@ test("the question waits until the lesson reaches it", async ({ page }) => {
 
   // The lesson arrives as blocks and opens on its idea alone; the panel says where the
   // question is rather than showing it before the learner has read anything.
-  const lesson = page.getByRole("article", { name: "Guru" }).first();
+  await startFromBeginning(page);
+  const lesson = lessonOf(page);
   await expect(lesson.getByRole("region", { name: "Idea" })).toBeVisible();
   await expect(lesson.getByRole("region", { name: "Example" })).toHaveCount(0);
   const panel = page.getByRole("complementary");
@@ -95,9 +96,7 @@ test("the question waits until the lesson reaches it", async ({ page }) => {
 
   // Read back after a reload, the stored lesson is still blocks, not the raw headings.
   await page.reload();
-  await expect(
-    page.getByRole("article", { name: "Guru" }).first().getByRole("region", { name: "Idea" }),
-  ).toBeVisible();
+  await expect(lessonOf(page)).toBeVisible();
   await expect(page.getByText("### Idea")).toHaveCount(0);
 });
 

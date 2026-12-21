@@ -384,6 +384,19 @@ The bars for `curiosity` and `safety`, and the safety counts, are uncalibrated.
 - **Reasons.** `status_reason` writes one line for every component short of mastered, and the subject
   mastery read returns it.
 
+### 7.4b Where to start, and what comes next (W7, V23)
+
+- **The probe.** `app/learning/starting_point.py` is the search, pure over the goal's prerequisite
+  graph; `app/services/starting_point.py` runs it inside the first lesson through
+  `POST /conversations/{id}/starting-point`. The run is kept as `starting_probe` and `starting_point`
+  events, which are decisions, not evidence. The conversation's phase is `finding_start` until the
+  lesson's first turn ends.
+- **Placed is not mastered.** A passed-over step is `skipped` with `passed_over` set to `placed` or
+  `easy`. Both are read afresh on every revision, so undoing a placement or missing a later question
+  reopens the step. Neither touches `achieved_at`.
+- **Next component.** `lesson_plan.next_component` is pure and runs only when the component under way
+  has closed, or when where to start has just been settled.
+
 ### 7.5 Event log = DKT's training set
 
 Every interaction appends an immutable `learning_event`: `(learner_id, kc_ids, item_id, response,

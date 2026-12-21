@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { useChatConversation } from "../hooks/useChatConversation";
 import { useKC, usePracticeAction } from "../api/hooks";
@@ -9,7 +9,7 @@ import { CitationPane } from "../components/chat/CitationPane";
 import { PracticeControls } from "../components/chat/PracticeControls";
 import { PracticePausedStrip } from "../components/chat/PracticePausedStrip";
 import { RATINGS } from "../lib/flashcardRatings";
-import type { CheckResult, Citation } from "../api/sse";
+import type { CheckResult, Citation, ItemEvent } from "../api/sse";
 import { TurnError } from "../components/chat/TurnError";
 import { QuestionCard } from "../components/lessons/QuestionCard";
 import { FocusBar } from "../components/lessons/FocusBar";
@@ -17,6 +17,8 @@ import { lessonProgress } from "../components/lessons/lessonProgress";
 import { LessonViewContext } from "../components/lessons/lessonView";
 import { NoticedNote } from "../components/lessons/NoticedNote";
 import { useFirstLessonSession } from "../components/lessons/firstLesson";
+import { useStartingPoint } from "../hooks/useStartingPoint";
+import { StartingPointControls } from "../components/lessons/StartingPointControls";
 import { FirstLessonFork } from "../components/lessons/FirstLessonFork";
 import { SidePanel } from "../components/layout/SidePanel";
 import { useMediaQuery, WIDE_QUERY } from "../hooks/useMediaQuery";
@@ -76,24 +78,34 @@ export function Session() {
   const [params] = useSearchParams();
   const first = params.get("first") === "1";
 
+  // A new subject opens by finding where to start (W7); otherwise the lesson opens at once. The
+  // server decides which. A reload part-way through picks up the question that was left.
+  const openLesson = useCallback(() => void send(SESSION_OPENER, { mode: "workflow" }), [send]);
+  const start = useStartingPoint(conversationId, openLesson);
+  const { act: actOnStart } = start;
+  const findingStart = conversation?.phase === "finding_start";
+  // Not once the lesson is streaming: the phase only moves on when that turn ends.
+  const finding = !pending && (findingStart || start.running || start.asked !== null);
+
   useEffect(() => {
     if (isLoadingMessages || pending || hasStartedRef.current) return;
-    if (messages.length === 0) {
+    if (messages.length === 0 || findingStart) {
       hasStartedRef.current = true;
-      send(SESSION_OPENER, { mode: "workflow" });
+      actOnStart("open");
     }
-  }, [isLoadingMessages, messages.length, pending, send]);
+  }, [isLoadingMessages, messages.length, pending, findingStart, actOnStart]);
 
   // "practice" is mid-session (the learner should keep answering); "mastered"/"capped" are the
   // two ways a workflow run ends on its own (see app/services/workflow.py::run_workflow_turn);
   // a stale resume and an explicit skip are the two the learner's own controls can cause (S52).
   const ended =
-    sessionDetail === "mastered" ||
-    sessionDetail === "capped" ||
-    endedNotice !== null ||
-    skipped ||
-    // What the server recorded, so a finished round reopened later is still finished.
-    !!practiceEnded;
+    !finding &&
+    (sessionDetail === "mastered" ||
+      sessionDetail === "capped" ||
+      endedNotice !== null ||
+      skipped ||
+      // What the server recorded, so a finished round reopened later is still finished.
+      !!practiceEnded);
   const practiceBusy = practiceAction.isPending || !!pending;
 
   // A flashcard's rating rides the same turn request every other reply does (ChatTurnRequest.
@@ -137,15 +149,21 @@ export function Session() {
   // when the turn ends the newest message is this turn's, and its grade is this answer's.
   const newest = messages.length ? messages[messages.length - 1] : null;
   const grade = (newest?.check_result ?? null) as CheckResult | null;
-  const notice = endedNotice ?? (practicePaused ? "Practice paused" : null);
+  const question = finding ? (start.asked?.item ?? null) : null;
+  const notice =
+    question && start.asked
+      ? `Question ${start.asked.number}: ${question.stem}`
+      : (endedNotice ?? (practicePaused ? "Practice paused" : null));
   const announcement = useTurnAnnouncement(!!pending, error, grade, notice);
-  const { data: kc } = useKC(item?.kcs[0]?.kc_id);
+  const { data: kc } = useKC(finding ? undefined : item?.kcs[0]?.kc_id);
   const title = kc?.name ?? conversation?.title?.replace(/^Practice:\s*/, "") ?? "Practice";
   const exitTo = conversation?.subject_id
     ? `/app/lessons?subject=${conversation.subject_id}`
     : "/app/lessons";
+  // The lesson begins at the opener; what comes before it is the questions that found where.
+  const openedAt = messages.findIndex((m) => m.role === "user" && m.content === SESSION_OPENER);
   const { opening, blocks, answered, gated, checkAt, questionHeld, spine, step } = lessonProgress({
-    messages,
+    messages: openedAt >= 0 ? messages.slice(openedAt + 1) : findingStart ? [] : messages,
     pending,
     shown,
     ended,
@@ -168,15 +186,12 @@ export function Session() {
       onClose={firstLesson.close}
     />
   ) : null;
-  const shownMessages =
-    messages[0]?.role === "user" && messages[0].content === SESSION_OPENER
-      ? messages.slice(1)
-      : messages;
+  const shownMessages = messages.filter((_, i) => i !== openedAt);
 
   const itemPanel = (
     <ItemPanel
-      item={item}
-      detail={sessionDetail}
+      item={finding ? (question as ItemEvent | null) : item}
+      detail={finding ? null : sessionDetail}
       onRate={handleRate}
       finished={ended}
       subjectId={conversation?.subject_id ?? null}
@@ -189,7 +204,12 @@ export function Session() {
 
   return (
     <>
-      <FocusBar title={title} exitTo={exitTo} steps={spine} current={step} />
+      <FocusBar
+        title={title}
+        exitTo={exitTo}
+        steps={finding ? ["Where to start", "Your lesson", "Result"] : spine}
+        current={finding ? 0 : step}
+      />
       <div className="flex min-h-0 min-w-0 flex-1">
         <main
           id="main"
@@ -205,7 +225,11 @@ export function Session() {
             <LessonViewContext.Provider value={firstLesson.lessonView}>
               <MessageList
                 messages={shownMessages}
-                pending={pending}
+                pending={
+                  start.saying !== null
+                    ? { userContent: start.saying, assistantText: "", toolCalls: [] }
+                    : pending
+                }
                 hideUserContent={SESSION_OPENER}
                 lessonShown={gated ? shown : undefined}
                 pendingIsLesson={opening}
@@ -227,6 +251,18 @@ export function Session() {
               canRetry={canRetry}
               retryAfter={retryAfter}
               onRetry={() => void retry()}
+            />
+          )}
+          {start.error && (
+            <TurnError error={start.error} canRetry retryAfter={null} onRetry={start.retry} />
+          )}
+          {finding && start.asked && (
+            <StartingPointControls
+              number={start.asked.number}
+              max={start.asked.max_questions}
+              disabled={start.running}
+              onUnknown={() => start.act("unknown")}
+              onBeginning={() => start.act("beginning")}
             />
           )}
           {endedNotice ? (
@@ -275,11 +311,16 @@ export function Session() {
             )
           )}
           {!wide && !questionHeld && (
-            <QuestionCard item={item} onShow={() => setQuestionOpen(true)} />
+            <QuestionCard
+              item={finding ? (question as ItemEvent | null) : item}
+              onShow={() => setQuestionOpen(true)}
+            />
           )}
           <Composer
-            disabled={!!pending || ended}
-            onSend={(content) => send(content, { mode: "workflow" })}
+            disabled={!!pending || ended || start.running || (finding && !start.asked)}
+            onSend={(content) =>
+              finding ? start.act("answer", content) : void send(content, { mode: "workflow" })
+            }
             fixedMode="workflow"
             placeholder={practicePaused ? "Ask anything…" : "Your answer…"}
           />

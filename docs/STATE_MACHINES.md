@@ -73,6 +73,8 @@ stateDiagram-v2
     chatting --> goal_proposed: refinement turn awaits reply
     goal_proposed --> chatting: goal committed / any other turn
     chatting --> awaiting_answer: workflow poses item / tutor poses check
+    chatting --> finding_start: a new subject's first session asks where to start (W7)
+    finding_start --> awaiting_answer: start settled, the lesson's first turn ends
     awaiting_answer --> practice_paused: intent = deferral / pause control
     practice_paused --> awaiting_answer: resume control
     practice_paused --> chatting: resume finds practice over / checkpoint gone
@@ -87,6 +89,9 @@ stateDiagram-v2
 - The live checkpoint, not the phase, decides what the next turn does (`_choose_flow`). So a
   wrong phase in guided practice self-heals on the next message. A wrong phase on a
   tutor-posed check does not: nothing else records that the check was open.
+
+- `finding_start` with an `active_item_id` is a question waiting; without one, where to start is
+  settled and the lesson has yet to open. Opening the session again is right in both cases.
 
 ## Source ingestion (`sources.status` + `stage` + `lease_expires_at` + `attempts`)
 

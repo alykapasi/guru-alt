@@ -32,6 +32,17 @@ vi.mock("../api/hooks", () => ({
   useSetPreference: () => ({ mutateAsync: prefs.save, isPending: false }),
 }));
 
+vi.mock("../hooks/useStartingPoint", () => ({
+  useStartingPoint: () => ({
+    asked: null,
+    running: false,
+    saying: null,
+    error: null,
+    act: vi.fn(),
+    retry: vi.fn(),
+  }),
+}));
+
 const LESSON = {
   id: "m-lesson",
   role: "assistant",

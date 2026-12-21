@@ -269,7 +269,8 @@ grounded in retrieved knowledge with citations; generation reuses cached blocks 
 > /subjects/{id}/placement` (`app/services/placement.py`) infers rough per-KC starting levels
 > from the learner's free-text answer (`app/learning/placement_inference.py`, FAST role,
 > KC-tagging-style numbered-candidate JSON prompt), seeds `LearnerKCState` only for KCs with no
-> existing state (`mastery.seed_prior` — never overwrites real evidence), and surfaces a light
+> existing state (`mastery.seed_prior` — never overwrites real evidence), and surfaces (until W7,
+> which replaced it with starting questions inside the first lesson) a light
 > test of up to `placement_light_test_size` root KCs (no incoming prerequisite) for the learner
 > to answer through the existing, unchanged `/items/{id}/answer` endpoint. Items are generated
 > on demand (`app/learning/item_generation.py`, FAST-role MCQ generation — new capability, since

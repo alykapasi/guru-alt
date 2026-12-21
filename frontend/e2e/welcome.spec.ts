@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { apiGet, signIn } from "./journey";
+import { apiGet, lessonOf, signIn } from "./journey";
 import { expectAccessible } from "./a11y";
 
 /** Stage C's journey: a newcomer's onboarding is their first lesson.
@@ -12,6 +12,11 @@ import { expectAccessible } from "./a11y";
  * values shown, and nothing before they say so. */
 
 const A_REAL_ATTEMPT = "An eigenvalue is the factor by which its eigenvector is scaled.";
+
+async function answer(page: Page, text: string): Promise<void> {
+  await page.getByPlaceholder("Your answer…").fill(text);
+  await page.getByRole("button", { name: "Send" }).click();
+}
 
 type Pref = { key: string; value: string; source: string };
 
@@ -36,8 +41,21 @@ test("a newcomer goes from a goal straight into a first lesson that sets them up
 
   // Straight into the lesson: subject, plan and session are made on the way.
   await expect(page).toHaveURL(/\/app\/lessons\/session\/[0-9a-f-]{36}\?first=1/);
-  const lesson = page.getByRole("article", { name: "Guru" }).first();
-  await expect(lesson.getByRole("region", { name: "Idea" })).toBeVisible();
+
+  // It opens by finding where to start (W7): the middle of what leads up to the goal first, then
+  // whatever the answers have left open.
+  await expect(page.getByText("Question 1, 5 at most")).toBeVisible();
+  await expectAccessible(page);
+  await answer(page, A_REAL_ATTEMPT);
+  await expect(page.getByText("Question 2, 5 at most")).toBeVisible();
+  // Left part-way, the same question is waiting.
+  await page.reload();
+  await expect(page.getByText("Question 2, 5 at most")).toBeVisible();
+  await answer(page, A_REAL_ATTEMPT);
+  await expect(page.getByText(/You seem to know everything leading up to/)).toBeVisible();
+
+  const lesson = lessonOf(page);
+  await expect(lesson).toBeVisible();
 
   await page.getByRole("button", { name: "About right" }).click();
   await page.getByRole("button", { name: "Let me try first" }).click();
@@ -71,4 +89,14 @@ test("a newcomer goes from a goal straight into a first lesson that sets them up
 
   await page.getByRole("link", { name: "See your plan" }).click();
   await expect(page).toHaveURL(/\/app\/lessons\?subject=[0-9a-f-]{36}/);
+
+  // What it passed over is said, not claimed as mastered, and what they may know is testable.
+  await expect(page.getByText("Passed over", { exact: true })).toHaveCount(2);
+  await page.getByRole("button", { name: "Test out" }).click();
+  await page.getByLabel("Your answer").fill("no");
+  await expectAccessible(page);
+  await page.getByRole("button", { name: "Check answer" }).click();
+  await expect(page.getByText(/Nothing you've achieved is lost/)).toBeVisible();
+  await page.getByRole("button", { name: "Start from the beginning" }).click();
+  await expect(page.getByText("Passed over", { exact: true })).toHaveCount(0);
 });

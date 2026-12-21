@@ -56,6 +56,11 @@ class LessonStepRead(BaseModel):
     source_subject_name: str | None = None
     # A provisional component (S24): practice asks before it explains.
     check_first: bool = False
+    # Why a new step was skipped as probably known (W7): "placed" by the starting probe, or
+    # "easy" after a run of unaided passes. Not a claim of mastery.
+    passed_over: str | None = None
+    # Offer the learner a test-out of this component (W5, W7).
+    offer_test_out: bool = False
     # One line when the format chosen goes against what the learner said helps them, because
     # their own evidence favours it (W4). None otherwise.
     approach_note: str | None = None

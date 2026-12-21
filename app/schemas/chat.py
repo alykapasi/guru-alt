@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, computed_field
+from pydantic import BaseModel, ConfigDict, Field, computed_field, model_validator
 
 from app.learning.lesson_blocks import LessonBlock
 from app.rag import coverage as coverage_rules
@@ -176,6 +176,30 @@ class ChatTurnRequest(BaseModel):
     # turn again rather than a second turn asking the same thing (S51). Optional: a turn sent
     # without one is unconstrained, exactly as before this existed.
     client_turn_id: uuid.UUID | None = None
+
+
+class StartingPointSubmit(BaseModel):
+    """What the learner did while Guru finds where to start (W7). ``open`` only asks which
+    question is waiting; ``unknown`` steers the search and is not evidence."""
+
+    action: Literal["open", "answer", "unknown", "beginning"]
+    text: str = Field(default="", max_length=10_000)
+    # Reuse across retries: the answer is graded once.
+    attempt_id: uuid.UUID | None = None
+
+    @model_validator(mode="after")
+    def _an_answer_says_something(self) -> "StartingPointSubmit":
+        if self.action == "answer" and not self.text.strip():
+            raise ValueError("an answer needs text")
+        return self
+
+
+class StartingPointRead(BaseModel):
+    """The question being asked, or no ``item`` when the lesson can open."""
+
+    item: ItemRead | None
+    number: int
+    max_questions: int
 
 
 class PracticeActionSubmit(BaseModel):

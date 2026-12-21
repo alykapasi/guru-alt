@@ -915,3 +915,40 @@ async def test_a_lesson_without_the_headings_is_stored_as_prose(db_session: Asyn
         )
     ).one()
     assert message.blocks is None
+
+
+async def test_after_a_right_answer_the_next_question_comes_without_a_worked_example(
+    db_session: AsyncSession,
+) -> None:
+    """Shown how once, then asked alone (W7): otherwise no guided answer is ever unaided."""
+    conv = await _conversation_with_active_step(db_session)
+    llm = fake_llm_client(
+        script=[
+            FakeTurn(text=t)
+            for t in (
+                PRESENT,
+                RIGHT_GRADE,
+                RESPOND_2,
+                '{"stem": "Why do plants need light?"}',  # the bank's one question is used up
+                PRESENT,
+                RIGHT_GRADE,
+                RESPOND_2,
+            )
+        ]
+    )
+    await _drain(db_session, llm, conv, user_content="let's begin")
+    await _drain(db_session, llm, conv, user_content="an answer", resume=True)
+    await _drain(db_session, llm, conv, user_content="another")
+    await _drain(db_session, llm, conv, user_content="an answer", resume=True)
+    taught = [
+        bool(e.payload.get("taught_first"))
+        for e in await db_session.scalars(
+            select(LearningEvent)
+            .where(
+                LearningEvent.learner_id == conv.learner_id,
+                LearningEvent.event_type == "observation",
+            )
+            .order_by(LearningEvent.payload["observed_at"].astext)
+        )
+    ]
+    assert taught == [True, False]

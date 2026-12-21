@@ -39,6 +39,26 @@ vi.mock("../components/lessons/ItemPanel", () => ({
   ),
 }));
 
+const start = vi.hoisted(() => ({
+  state: {} as Record<string, unknown>,
+  act: vi.fn(),
+  onReady: undefined as undefined | (() => void),
+}));
+vi.mock("../hooks/useStartingPoint", () => ({
+  useStartingPoint: (_id: string, onReady: () => void) => {
+    start.onReady = onReady;
+    return {
+      asked: null,
+      running: false,
+      saying: null,
+      error: null,
+      act: start.act,
+      retry: vi.fn(),
+      ...start.state,
+    };
+  },
+}));
+
 function conversation(overrides: Record<string, unknown>) {
   chat.state = {
     messages: [{ id: "m-1" }],
@@ -72,6 +92,60 @@ function renderSession() {
 
 beforeEach(() => {
   practice.mutate.mockReset();
+  start.act.mockReset();
+  start.state = {};
+});
+
+describe("finding where to start (W7)", () => {
+  const asked = {
+    number: 2,
+    max_questions: 5,
+    item: { id: "q1", item_type: "short", stem: "What is a matrix?", kcs: [] },
+  };
+
+  it("asks the server before opening a lesson, and opens it once there is nothing to ask", () => {
+    const send = vi.fn();
+    conversation({ messages: [], conversation: { phase: "chatting" }, send });
+    renderSession();
+    expect(start.act).toHaveBeenCalledWith("open");
+    expect(send).not.toHaveBeenCalled();
+    act(() => start.onReady?.());
+    expect(send).toHaveBeenCalledWith("Let's begin.", { mode: "workflow" });
+  });
+
+  it("sends the composer's answer to the starting questions, not to the tutor", async () => {
+    const send = vi.fn();
+    start.state = { asked };
+    conversation({ conversation: { phase: "finding_start" }, send });
+    renderSession();
+    expect(screen.getByText("Question 2, 5 at most")).toBeInTheDocument();
+    await userEvent.type(screen.getByRole("textbox"), "A grid of numbers{Enter}");
+    expect(start.act).toHaveBeenCalledWith("answer", "A grid of numbers");
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("lets the learner say they don't know, or skip to the beginning", async () => {
+    start.state = { asked };
+    conversation({ conversation: { phase: "finding_start" } });
+    renderSession();
+    await userEvent.click(screen.getByRole("button", { name: "I don't know this yet" }));
+    expect(start.act).toHaveBeenCalledWith("unknown");
+    await userEvent.click(screen.getByRole("button", { name: "Start from the beginning" }));
+    expect(start.act).toHaveBeenCalledWith("beginning");
+  });
+
+  it("picks up a question left part-way, rather than reading the session as finished", () => {
+    conversation({ conversation: { phase: "finding_start" }, practiceEnded: true });
+    renderSession();
+    expect(start.act).toHaveBeenCalledWith("open");
+    expect(screen.getByTestId("item-panel")).toHaveAttribute("data-finished", "false");
+  });
+
+  it("asks nothing of a session that already has its lesson", () => {
+    conversation({ conversation: { phase: "awaiting_answer" }, awaitingReply: true });
+    renderSession();
+    expect(start.act).not.toHaveBeenCalled();
+  });
 });
 
 describe("a finished practice round", () => {

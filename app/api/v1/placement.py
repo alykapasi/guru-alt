@@ -1,14 +1,12 @@
-"""The placement diagnostic: a fixed prompt, then one synchronous ask+infer+light-test call."""
+"""The placement diagnostic: a fixed prompt, then one synchronous ask+infer call."""
 
 import uuid
 
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import CurrentLearner, LLMClientDep, SessionDep
-from app.core.config import get_settings
 from app.schemas.assessment import KCEstimateRead
 from app.schemas.placement import PlacementPromptRead, PlacementResultRead, PlacementSubmit
-from app.services import assessment as assessment_svc
 from app.services import knowledge as knowledge_svc
 from app.services import placement as svc
 
@@ -40,12 +38,10 @@ async def run_placement(
         learner_id=learner.id,
         subject=subject,
         background=data.background,
-        light_test_size=get_settings().placement_light_test_size,
     )
     return PlacementResultRead(
         seeded=[
             KCEstimateRead(kc_id=kc_id, ability=e.ability, uncertainty=e.uncertainty)
             for kc_id, e in result.seeded.items()
         ],
-        light_test_items=[assessment_svc.item_to_read(i) for i in result.light_test_items],
     )

@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.learning import lesson_plan as engine
-from app.learning import mastery, prerequisites, propagation
+from app.learning import mastery, prerequisites, propagation, starting_point
 from app.learning.placement_inference import KCCandidate
 from app.learning.posterior import seeded_rng
 from app.llm import LLMClient
@@ -414,6 +414,94 @@ async def _external_detours(
     return out
 
 
+async def local_edges(
+    session: AsyncSession, learner_id: uuid.UUID, subject_id: uuid.UUID
+) -> list[engine.Edge]:
+    """The prerequisites that order this subject's plan, with nothing cyclic in them.
+
+    Validated before the order is relied on (S23): a stored cycle is not hypothetical, and
+    dropping the closing edges leaves an order justified by the constraints that remain, rather
+    than one ``topo_sort`` invented for components it could not place.
+
+    A prerequisite living in another subject cannot be ordered *inside* this plan directly —
+    the plan is a sequence of this subject's components. Three things can happen to it (S24):
+    linked to a component here the learner has accepted (``links_in_effect``), it orders the
+    plan through that local equivalent, exactly like a local edge; otherwise it is planned
+    separately as an external detour (``_external_detours``); and where even that is not
+    possible (mastered, not visible, already declined) it is absent from the plan. Carrying the
+    bare edge into the closure put a KC with no tiebreak entry into the sort and raised
+    ``TypeError``. What is dropped is reported by ``knowledge.cross_subject_prerequisites``:
+    which subject should absorb the other's component is a curriculum decision.
+    """
+    local = {kc.id for kc in await knowledge_svc.list_kcs_for_subject(session, subject_id)}
+    stored = await knowledge_svc.list_edges_for_subject(session, subject_id)
+    pairs = [(e.prereq_kc_id, e.kc_id) for e in stored if e.prereq_kc_id in local]
+    foreign = [e for e in stored if e.prereq_kc_id not in local]
+    if foreign:
+        log.info(
+            "lesson_plan.cross_subject_prerequisites_dropped",
+            subject_id=str(subject_id),
+            dropped=[(str(e.prereq_kc_id), str(e.kc_id)) for e in foreign],
+        )
+        linked = await concept_links_svc.links_in_effect(
+            session, learner_id, {e.prereq_kc_id for e in foreign}
+        )
+        pairs += [
+            (equivalent, e.kc_id)
+            for e in foreign
+            for equivalent in sorted(linked.get(e.prereq_kc_id, set()) & local)
+        ]
+    kept, dropped = prerequisites.acyclic(pairs)
+    if dropped:
+        log.warning(
+            "lesson_plan.cyclic_prerequisites_dropped",
+            subject_id=str(subject_id),
+            dropped=[(str(prereq), str(dependent)) for prereq, dependent in dropped],
+        )
+    return [engine.Edge(prereq_kc_id=prereq, kc_id=dependent) for prereq, dependent in kept]
+
+
+class _Readiness(NamedTuple):
+    """What decides which component comes next (W7)."""
+
+    edges: list[engine.Edge]
+    passed_over: dict[uuid.UUID, engine.PassedOver]
+    test_out: set[uuid.UUID]
+    likely: set[uuid.UUID]
+
+
+async def _readiness(
+    session: AsyncSession,
+    *,
+    learner_id: uuid.UUID,
+    subject_id: uuid.UUID,
+    kc_ids: Sequence[uuid.UUID],
+) -> _Readiness:
+    """What the plan may pass over, and why: where the starting probe placed the learner, and
+    components they keep getting right alone. Neither is a claim of mastery, and both are read
+    fresh, so a later miss brings an easy component back."""
+    settings = get_settings()
+    placed = await starting_point.result(session, learner_id, subject_id)
+    easy = await mastery.on_a_run(
+        session,
+        learner_id,
+        kc_ids,
+        threshold=settings.detour_failure_threshold,
+        passes=settings.jump_forward_passes,
+    )
+    standings = await mastery.kc_standings(session, learner_id, kc_ids)
+    passed_over: dict[uuid.UUID, engine.PassedOver] = {}
+    if placed is not None:
+        passed_over.update(dict.fromkeys(placed.placed, "placed"))
+    passed_over.update(dict.fromkeys(easy, "easy"))
+    return _Readiness(
+        edges=await local_edges(session, learner_id, subject_id),
+        passed_over=passed_over,
+        test_out=easy | (set(placed.test_out) if placed is not None else set()),
+        likely={k for k, s in standings.items() if s.combined.conservative >= s.policy.bar},
+    )
+
+
 @metered("lesson_plan", learner="learner_id")
 async def generate_lesson_plan(
     session: AsyncSession,
@@ -438,56 +526,16 @@ async def generate_lesson_plan(
         if selected:
             target_ids = set(selected)
 
-    # Validate before relying on the order (S23). A stored cycle is not hypothetical: the
-    # direct prerequisite endpoint refused only self-loops until now, and any subject built
-    # before that check could carry one. Dropping the closing edges here means the order that
-    # follows is justified by the constraints that remain, rather than being an order
-    # topo_sort invented for components it could not place.
-    stored_edges = await knowledge_svc.list_edges_for_subject(session, subject_id)
-    # A prerequisite living in another subject cannot be ordered *inside* this plan directly —
-    # the plan is a sequence of this subject's components. Three things can happen to it (S24):
-    # linked to a component here the learner has accepted (`links_in_effect`), it orders the
-    # plan through that local equivalent, exactly like a local edge; otherwise it is planned
-    # separately as an external detour (`_external_detours`, below) rather than dropped
-    # outright; and where even that is not possible (mastered, not visible, already declined)
-    # it is simply absent from the plan. Carrying the bare edge into the closure — the original
-    # bug — put a KC with no tiebreak entry into the sort and raised `TypeError`: a cross-
-    # subject edge did not weaken the ordering, it stopped the plan existing. What is dropped
-    # is reported by `knowledge.cross_subject_prerequisites`, on the same report-don't-repair
-    # reasoning S23 settled on for cycles: which subject should absorb the other's component is
-    # a curriculum decision the graph cannot make.
-    foreign = [e for e in stored_edges if e.prereq_kc_id not in all_kc_ids]
-    if foreign:
-        log.warning(
-            "lesson_plan.cross_subject_prerequisites_dropped",
-            subject_id=str(subject_id),
-            dropped=[(str(e.prereq_kc_id), str(e.kc_id)) for e in foreign],
-        )
-    linked = await concept_links_svc.links_in_effect(
-        session, learner_id, {e.prereq_kc_id for e in foreign}
-    )
-    # A foreign prerequisite linked to a component of this subject orders the plan through that
-    # component, exactly like a local edge (S24).
-    local_pairs = [(e.prereq_kc_id, e.kc_id) for e in stored_edges if e.prereq_kc_id in all_kc_ids]
-    local_pairs += [
-        (equivalent, e.kc_id)
-        for e in foreign
-        for equivalent in sorted(linked.get(e.prereq_kc_id, set()) & all_kc_ids)
-    ]
-    kept, dropped = prerequisites.acyclic(local_pairs)
-    if dropped:
-        log.warning(
-            "lesson_plan.cyclic_prerequisites_dropped",
-            subject_id=str(subject_id),
-            dropped=[(str(prereq), str(dependent)) for prereq, dependent in dropped],
-        )
-    edges = [engine.Edge(prereq_kc_id=prereq, kc_id=dependent) for prereq, dependent in kept]
+    edges = await local_edges(session, learner_id, subject_id)
     closure = engine.prerequisite_closure(target_ids, edges)
     # The whole objective is recorded; only its first window becomes steps. revise_plan pulls
     # the rest in as work completes, so the target — which topo-sorts last — is still reached.
     objective = engine.topo_sort(closure, edges, tiebreak)
     kc_order = objective[: get_settings().lesson_plan_max_steps]
     bare_steps = engine.build_initial_steps(kc_order)
+    readiness = await _readiness(
+        session, learner_id=learner_id, subject_id=subject_id, kc_ids=objective
+    )
 
     # The learner's setting for this subject, else their default (S02). Read from preferences,
     # not the plan row, so a regenerate keeps it (S24) and a change of default reaches it.
@@ -497,6 +545,7 @@ async def generate_lesson_plan(
     mastered = await mastered_kc_ids(session, learner_id, kc_order)
     due_reviews = await _due_review_kc_ids(session, learner_id, all_kc_ids)
     scaffolding = await _scaffolding(session, learner_id)
+    provisional = await mastery.provisional_kc_ids(session, learner_id, kc_order)
     steps = engine.revise_steps(
         bare_steps,
         mastered_kc_ids=mastered,
@@ -508,7 +557,25 @@ async def generate_lesson_plan(
         external_detours=await _external_detours(
             session, learner_id=learner_id, subject_id=subject_id, steps=bare_steps
         ),
-        provisional_kc_ids=await mastery.provisional_kc_ids(session, learner_id, kc_order),
+        provisional_kc_ids=provisional,
+        passed_over=readiness.passed_over,
+        test_out_kc_ids=readiness.test_out,
+        edges=readiness.edges,
+        likely_kc_ids=readiness.likely,
+        choose_next=True,
+    )
+    steps = await _extend(
+        session,
+        learner_id=learner_id,
+        objective_kc_ids=[str(kc_id) for kc_id in objective],
+        steps=steps,
+        mastered=mastered,
+        due_reviews=due_reviews,
+        scaffolding=scaffolding,
+        guidance=guidance,
+        provisional=provisional,
+        readiness=readiness,
+        now=datetime.now(UTC),
     )
 
     if plan is None:
@@ -526,6 +593,51 @@ async def generate_lesson_plan(
     await session.commit()
     await session.refresh(plan)
     return plan
+
+
+async def _extend(
+    session: AsyncSession,
+    *,
+    learner_id: uuid.UUID,
+    objective_kc_ids: Sequence[str],
+    steps: list[engine.StepDict],
+    mastered: set[uuid.UUID],
+    due_reviews: DueReviews,
+    scaffolding: engine.ScaffoldingHints,
+    guidance: engine.Guidance,
+    provisional: set[uuid.UUID],
+    readiness: _Readiness,
+    now: datetime,
+) -> list[engine.StepDict]:
+    """Pull in the rest of the objective while there is room for it.
+
+    Repeated, because a component arriving from the deferred tail may already be mastered or
+    passed over, which leaves its room free: a learner placed far into a long goal would
+    otherwise be handed a window of skipped steps and nothing to do.
+    """
+    while extension := engine.horizon_extension(
+        objective_kc_ids, steps, max_open_steps=get_settings().lesson_plan_max_steps
+    ):
+        extension_ids = [uuid.UUID(kc_id) for kc_id in extension]
+        mastered = mastered | await mastered_kc_ids(session, learner_id, extension_ids)
+        # Neither `detour` nor `external_detours`: the pass before this one already inserted
+        # them, and re-deciding here would append a second step for the same prerequisite.
+        steps = engine.revise_steps(
+            [*steps, *engine.build_initial_steps(extension_ids, first=len(steps))],
+            mastered_kc_ids=mastered,
+            due_review_kc_ids=due_reviews.kc_ids,
+            retention_check_kc_ids=due_reviews.retention_checks,
+            transfer_check_kc_ids=due_reviews.transfer_checks,
+            scaffolding=scaffolding,
+            guidance=guidance,
+            provisional_kc_ids=provisional,
+            passed_over=readiness.passed_over,
+            test_out_kc_ids=readiness.test_out,
+            edges=readiness.edges,
+            likely_kc_ids=readiness.likely,
+            now=now,
+        )
+    return steps
 
 
 async def _revision_inputs(
@@ -559,7 +671,11 @@ async def _revision_inputs(
 
 
 async def revise_plan(
-    session: AsyncSession, *, learner_id: uuid.UUID, subject_id: uuid.UUID
+    session: AsyncSession,
+    *,
+    learner_id: uuid.UUID,
+    subject_id: uuid.UUID,
+    choose_next: bool = False,
 ) -> LessonPlan | None:
     """Re-derive an *existing* plan's status/order/hints from current mastery/due-reviews/
     profile — no LLM call, no topo-sort recompute. No-ops (returns ``None``) if the learner
@@ -570,6 +686,9 @@ async def revise_plan(
     in as earlier ones finish, so a goal bigger than the cap is worked through rather than
     truncated (:func:`engine.horizon_extension`). And closes any open detour the learner's own
     recent, unassisted evidence has disproved (S11) — see :func:`_apply_revision`.
+
+    ``choose_next`` picks the next component afresh even with one open (W7), for when where to
+    start has just been decided. Otherwise a component under way is left alone.
     """
     plan = await _get_plan(session, learner_id, subject_id)
     if plan is None:
@@ -594,6 +713,7 @@ async def revise_plan(
         scaffolding=scaffolding,
         detour=detour,
         provisional=provisional,
+        choose_next=choose_next,
     )
 
 
@@ -608,6 +728,7 @@ async def _apply_revision(
     detour: engine.Detour | None,
     provisional: set[uuid.UUID],
     outcomes_before: dict[tuple[str, str, str], str] | None = None,
+    choose_next: bool = False,
 ) -> LessonPlan:
     """The revision core shared by :func:`revise_plan` and :func:`decide_detour`: re-derive
     step status/order/hints, close any open detour the learner's own recent evidence has
@@ -650,6 +771,15 @@ async def _apply_revision(
         passes=settings.detour_disprove_passes,
     )
 
+    readiness = await _readiness(
+        session,
+        learner_id=learner_id,
+        subject_id=plan.subject_id,
+        kc_ids=list(
+            {uuid.UUID(k) for k in plan.objective_kc_ids}
+            | {uuid.UUID(s["kc_id"]) for s in plan.steps if s["step_type"] == "new"}
+        ),
+    )
     revised = engine.revise_steps(
         cast("list[engine.StepDict]", plan.steps),
         mastered_kc_ids=mastered,
@@ -665,31 +795,27 @@ async def _apply_revision(
         disproved_kc_ids=disproved,
         provisional_kc_ids=provisional,
         now=now,
+        passed_over=readiness.passed_over,
+        test_out_kc_ids=readiness.test_out,
+        edges=readiness.edges,
+        likely_kc_ids=readiness.likely,
+        choose_next=choose_next,
     )
     # Only now is it known which steps this revision finished, and so how much room the
     # horizon has for the rest of the objective. Extending before that would never see any.
-    extension = engine.horizon_extension(
-        plan.objective_kc_ids, revised, max_open_steps=get_settings().lesson_plan_max_steps
+    revised = await _extend(
+        session,
+        learner_id=learner_id,
+        objective_kc_ids=plan.objective_kc_ids,
+        steps=revised,
+        mastered=mastered,
+        due_reviews=due_reviews,
+        scaffolding=scaffolding,
+        guidance=guidance,
+        provisional=provisional,
+        readiness=readiness,
+        now=now,
     )
-    if extension:
-        extension_ids = [uuid.UUID(kc_id) for kc_id in extension]
-        # A KC arriving from the deferred tail may already be mastered (placement, or work in
-        # another plan), so it gets the same status derivation as anything else.
-        mastered = mastered | await mastered_kc_ids(session, learner_id, extension_ids)
-        revised = engine.revise_steps(
-            [*revised, *engine.build_initial_steps(extension_ids)],
-            mastered_kc_ids=mastered,
-            due_review_kc_ids=due_reviews.kc_ids,
-            retention_check_kc_ids=due_reviews.retention_checks,
-            transfer_check_kc_ids=due_reviews.transfer_checks,
-            scaffolding=scaffolding,
-            guidance=guidance,
-            provisional_kc_ids=provisional,
-            now=now,
-            # Neither `detour` nor `external_detours` passed again: the first pass already
-            # inserted/proposed them, and re-deciding here would append a second identical
-            # step for the same prerequisite.
-        )
     # Recorded on *insertion*, not on decision: ``revise_steps`` declines a detour whose step
     # is already open or whose KC turned out to be mastered, and counting a decision that
     # changed nothing would make the cap fire on detours the learner was never sent on.

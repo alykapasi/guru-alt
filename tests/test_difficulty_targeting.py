@@ -479,41 +479,24 @@ def _sequenced_client(replies: list[str]) -> LLMClient:
     return LLMClient({"fake": provider}, {r: ModelSpec("fake", "fake-1") for r in ModelRole})
 
 
-async def _light_test_difficulty(session: AsyncSession, level: str | None) -> float:
-    learner, subject, _root, _ = await _graph(session)
-    inference = _inference_reply(1, level) if level else json.dumps({"levels": []})
-    result = await placement_svc.run_placement(
-        session,
-        _sequenced_client([inference, MCQ_REPLY]),
-        learner_id=learner.id,
-        subject=subject,
-        background="some background",
-        light_test_size=1,
-    )
-    assert len(result.light_test_items) == 1
-    return result.light_test_items[0].difficulty
-
-
-async def test_the_light_test_asks_what_it_cannot_predict(db_session: AsyncSession) -> None:
+async def test_the_starting_probe_asks_what_it_cannot_predict(db_session: AsyncSession) -> None:
     """A diagnostic wants information, not comfort. Practice would shift this target down by
-    a logit to make success likely; placement must not — and the exact value is the only thing
+    a logit to make success likely; the probe must not — and the exact value is the only thing
     that tells the two intents apart, since both move with the learner."""
+    learner, _subject, root, _ = await _graph(db_session)
     strong = placement_svc._ESTIMATE_BY_LEVEL["strong"]
-    pitched = await _light_test_difficulty(db_session, "strong")
-    assert pitched == pytest.approx(
-        difficulty.target_for(strong, success_rate=difficulty.INFORMATIVE_SUCCESS_RATE)
+    await mastery.seed_prior(db_session, learner.id, root.id, strong)
+    item = await runner_svc.probe_item_for_kc(
+        db_session,
+        _sequenced_client([SHORT_REPLY]),
+        learner_id=learner.id,
+        kc=root,
     )
-    assert pitched != pytest.approx(
-        difficulty.target_for(strong, success_rate=get_settings().practice_target_success_rate)
+    assert item is not None
+    assert item.item_type == ItemType.SHORT
+    assert item.difficulty == pytest.approx(
+        difficulty.target_for(strong, success_rate=difficulty.INFORMATIVE_SUCCESS_RATE), abs=1e-3
     )
-
-
-async def test_claiming_a_strong_background_raises_the_light_test(
-    db_session: AsyncSession,
-) -> None:
-    told_nothing = await _light_test_difficulty(db_session, None)
-    told_strong = await _light_test_difficulty(db_session, "strong")
-    assert told_strong > told_nothing
 
 
 # --- what the tutor is told -------------------------------------------------

@@ -179,7 +179,7 @@ class Observation(BaseModel):
     ``passed_since`` reads it; it is recorded in the payload only when true."""
 
     test_out: bool = False
-    """Whether the question was part of a test-out (W5). Measured evidence like any other; the
+    """Whether the question was part of a test-out (W5) or the starting probe (W7). Measured evidence like any other; the
     flag only keeps a miss from counting toward a detour (``recent_struggle``)."""
 
     item_type: str | None = None
@@ -1938,6 +1938,76 @@ async def passed_since(
         elif counted:
             items.setdefault(kc_id, set()).add(item)
     return {kc_id for kc_id, seen in items.items() if len(seen) >= passes}
+
+
+async def on_a_run(
+    session: AsyncSession,
+    learner_id: uuid.UUID,
+    kc_ids: Collection[uuid.UUID],
+    *,
+    threshold: float,
+    passes: int,
+) -> set[uuid.UUID]:
+    """Which of these the learner has passed alone on ``passes`` different questions since they
+    last failed one (W7): the run ``passed_since`` looks for, over their whole history.
+
+    Counted by the database, so what it returns does not grow with that history: this is read
+    on every plan revision.
+    """
+    if not kc_ids:
+        return set()
+    score = LearningEvent.payload["score"].astext.cast(Float)
+    mine = and_(
+        LearningEvent.learner_id == learner_id,
+        LearningEvent.kc_id.in_(kc_ids),
+        _demonstrated_clause(),
+    )
+    failed = (
+        select(LearningEvent.kc_id, func.max(_observed_when()).label("at"))
+        .where(mine, score < threshold)
+        .group_by(LearningEvent.kc_id)
+        .subquery()
+    )
+    item = func.coalesce(LearningEvent.payload["item_id"].astext, LearningEvent.id.cast(String))
+    rows = await session.scalars(
+        select(LearningEvent.kc_id)
+        .outerjoin(failed, failed.c.kc_id == LearningEvent.kc_id)
+        .where(
+            mine,
+            score >= threshold,
+            _unassisted_clause(),
+            or_(failed.c.at.is_(None), _observed_when() > failed.c.at),
+        )
+        .group_by(LearningEvent.kc_id)
+        .having(func.count(distinct(item)) >= passes)
+    )
+    return {kc_id for kc_id in rows if kc_id is not None}
+
+
+async def got_last_right(
+    session: AsyncSession, learner_id: uuid.UUID, kc_id: uuid.UUID, *, threshold: float
+) -> bool:
+    """Whether the learner's latest judged answer on ``kc_id`` was right with no hints (W7).
+
+    A worked example straight before it is fine: this asks whether they are ready to try the
+    next one alone, not whether they have already shown they can.
+    """
+    row = (
+        await session.execute(
+            select(
+                LearningEvent.payload["score"].astext.cast(Float),
+                func.coalesce(LearningEvent.payload["hints_used"].astext.cast(Integer), 0),
+            )
+            .where(
+                LearningEvent.learner_id == learner_id,
+                LearningEvent.kc_id == kc_id,
+                _demonstrated_clause(),
+            )
+            .order_by(_observed_when().desc(), LearningEvent.id.desc())
+            .limit(1)
+        )
+    ).first()
+    return row is not None and row[0] is not None and row[0] >= threshold and row[1] == 0
 
 
 async def rollup_topic(

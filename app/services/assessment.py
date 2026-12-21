@@ -358,6 +358,7 @@ async def answer_item(
     *,
     llm: LLMClient,
     taught_first: bool = False,
+    diagnostic: bool = False,
     read: TurnRead | None = None,
 ) -> tuple[GradeResult, Sequence[LearnerKCState]]:
     """Grade an item — deterministically or by rubric — and trace the result atomically.
@@ -379,6 +380,9 @@ async def answer_item(
     ``taught_first`` marks an answer given straight after a worked example of the problem
     (guided practice, S11). A keyword here rather than a field on ``AnswerSubmit``: it is a
     fact about the server's own flow, not something a client may claim.
+
+    ``diagnostic`` marks a question asked to find where to start (W7): evidence like any other,
+    except that a miss does not count toward a detour. Server-set, for the same reason.
 
     ``read`` is a Jev turn read the caller already started (the conversational check shares one
     with its intent gate, S81). Without one, grading starts its own if the question is on.
@@ -452,7 +456,7 @@ async def answer_item(
         evidence_kind=result.evidence_kind,
         taught_first=taught_first,
         grading=grading,
-        test_out=step is not None,
+        test_out=step is not None or diagnostic,
     )
     try:
         # Inside the guard, not before it: the tracer *flushes* the observation, so under a

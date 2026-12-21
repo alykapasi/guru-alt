@@ -1,6 +1,20 @@
+import { useState } from "react";
 import { Check, CornerDownRight } from "lucide-react";
 import { useKC } from "../../api/hooks";
 import type { components } from "../../api/schema";
+import { TestOut } from "./TestOut";
+
+/** Why a step was passed over without being mastered (W7). */
+const PASSED_OVER: Record<string, { label: string; why: string }> = {
+  placed: {
+    label: "Passed over",
+    why: "You seemed to know this already, so your plan starts further on.",
+  },
+  easy: {
+    label: "Moved on",
+    why: "You kept getting this right on your own, so your plan moved on.",
+  },
+};
 
 type LessonStep = components["schemas"]["LessonStepRead"];
 
@@ -32,14 +46,20 @@ export function LessonStepRow({
   step,
   onDecide,
   deciding,
+  subjectId,
 }: {
   step: LessonStep;
+  /** The plan's subject; a test-out is only offered where it is given. */
+  subjectId?: string;
   onDecide?: (decision: "accept" | "skip") => void;
   deciding?: boolean;
 }) {
   const { data: kc } = useKC(step.kc_id);
   // The component the learner was actually working towards when this detour was inserted.
   const { data: blockedKc } = useKC(step.detour_for ?? undefined);
+  // A test-out under way stays on screen: its last answer can withdraw the offer, and the
+  // learner still needs to read what it showed.
+  const [testing, setTesting] = useState(false);
   const isActive = step.status === "active";
   const isDone = step.status === "done";
   const isSkipped = step.status === "skipped";
@@ -47,7 +67,8 @@ export function LessonStepRow({
   const isDetour = step.step_type === "detour";
   const isExternal = isDetour && step.detour_reason === "external";
   // Struck through once the row is settled — completed or dismissed — same as "done" always was.
-  const isSettled = isDone || isSkipped;
+  const passedOver = step.passed_over ? PASSED_OVER[step.passed_over] : undefined;
+  const isSettled = isDone || (isSkipped && !passedOver);
   const isDisproved = isDone && step.detour_outcome === "disproved";
   // Open to a decision until it resolves (done) or is dismissed (skipped); proposed additionally
   // offers "take", active/pending offer only "skip".
@@ -81,7 +102,7 @@ export function LessonStepRow({
           className={`text-caption shrink-0 ${isDetour ? "text-warning" : "text-base-content/70"}`}
         >
           {isSkipped
-            ? "Skipped"
+            ? (passedOver?.label ?? "Skipped")
             : isExternal
               ? `From ${step.source_subject_name ?? "another subject"}`
               : isDetour
@@ -134,6 +155,10 @@ export function LessonStepRow({
             </div>
           )}
         </div>
+      )}
+      {passedOver && <p className="text-caption text-base-content/70 pl-9">{passedOver.why}</p>}
+      {subjectId && (step.offer_test_out || testing) && (
+        <TestOut kcId={step.kc_id} subjectId={subjectId} onStart={() => setTesting(true)} />
       )}
       {!isSettled && step.check_first && (
         <p className="text-caption text-primary pl-9">Confirming what you already know</p>

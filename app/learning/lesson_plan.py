@@ -48,6 +48,11 @@ out."""
 StepStatus = Literal["pending", "active", "done", "proposed", "skipped"]
 Guidance = Literal["guided", "exploration"]
 DetourOutcome = Literal["mastered", "disproved", "skipped"]
+PassedOver = Literal["placed", "easy"]
+"""Why a new step was skipped without being mastered (W7): the starting probe suggested it is
+known, or a run of unaided passes showed it is easy."""
+
+_CLOSED = ("done", "skipped")
 
 OPEN_DETOUR_STATUSES: frozenset[str] = frozenset({"pending", "active", "proposed"})
 """A detour step still in play. `proposed` counts: offering the same prerequisite twice while
@@ -114,6 +119,10 @@ class StepDict(TypedDict):
     # A review that is a transfer check (S14): posed cold, with a question set in a setting the
     # component was never practised in. Recomputed on every revision.
     transfer_check: NotRequired[bool]
+    # Set only on a "new" step skipped as probably known (W7). Never a claim of mastery.
+    passed_over: NotRequired[PassedOver | None]
+    # The learner is offered a test-out here (W5, W7). Recomputed on every revision.
+    offer_test_out: NotRequired[bool]
 
 
 @dataclass(frozen=True)
@@ -287,7 +296,32 @@ def topo_sort(
     return ordered
 
 
-def build_initial_steps(kc_order: Sequence[uuid.UUID]) -> list[StepDict]:
+def next_component(
+    order: Sequence[uuid.UUID],
+    edges: Sequence[Edge],
+    *,
+    known: Iterable[uuid.UUID],
+    likely: Iterable[uuid.UUID] = (),
+) -> uuid.UUID | None:
+    """The component to teach next (W7): one the learner is ready for and does not have yet.
+
+    ``known`` is ready or passed over: a conservative estimate alone would refuse everything
+    after a probe, since a handful of answers cannot carry one. A component is ready once every
+    prerequisite in ``order`` is known. Among those, one that is not ``likely`` known already
+    comes first, then one that has prerequisites, so dependent knowledge gets tested, then
+    ``order``.
+    """
+    have, probably = set(known), set(likely)
+    planned = set(order)
+    prereqs: dict[uuid.UUID, set[uuid.UUID]] = {}
+    for edge in edges:
+        if edge.prereq_kc_id in planned:
+            prereqs.setdefault(edge.kc_id, set()).add(edge.prereq_kc_id)
+    ready = [k for k in order if k not in have and prereqs.get(k, set()) <= have]
+    return min(ready, key=lambda k: (k in probably, k not in prereqs), default=None)
+
+
+def build_initial_steps(kc_order: Sequence[uuid.UUID], *, first: int = 0) -> list[StepDict]:
     """Bare step skeleton in topo order — no mastery/review/scaffolding awareness yet.
 
     Callers immediately run this through ``revise_steps`` to fill in status/hints; kept as a
@@ -304,7 +338,7 @@ def build_initial_steps(kc_order: Sequence[uuid.UUID]) -> list[StepDict]:
             hint_density=None,
             preferred_item_type=None,
         )
-        for i, kc_id in enumerate(kc_order)
+        for i, kc_id in enumerate(kc_order, start=first)
     ]
 
 
@@ -621,14 +655,13 @@ def horizon_extension(
     stored), which leaves its behaviour exactly as it was.
     """
     planned = {step["kc_id"] for step in steps if step["step_type"] == "new"}
-    open_steps = sum(1 for step in steps if step["step_type"] == "new" and step["status"] != "done")
+    open_steps = sum(
+        1 for step in steps if step["step_type"] == "new" and step["status"] not in _CLOSED
+    )
     room = max_open_steps - open_steps
     if room <= 0:
         return []
     return [kc_id for kc_id in objective_kc_ids if kc_id not in planned][:room]
-
-
-_CLOSED = ("done", "skipped")
 
 
 def _is_external(step: StepDict) -> bool:
@@ -670,6 +703,45 @@ def _close_finished(result: list[StepDict], mastered: set[str], disproved: set[s
                 step["status"], step["detour_outcome"] = "done", "disproved"
 
 
+def _open_new(steps: Sequence[StepDict]) -> list[StepDict]:
+    return [s for s in steps if s["step_type"] == "new" and s["status"] not in _CLOSED]
+
+
+def _pass_over(
+    result: list[StepDict], mastered: set[str], passed_over: Mapping[str, PassedOver]
+) -> None:
+    """Step 2b (W7). A new step whose component is probably known is skipped, and says why. One
+    that is mastered since is done; one no longer passed over (the learner chose to start from
+    the beginning, or a later miss broke the run) reopens. The last open step is never skipped
+    for being easy: there is nowhere to jump to, so it stays, with its test-out offer."""
+    for step in result:
+        if step["step_type"] != "new" or step["status"] == "done":
+            continue
+        why = passed_over.get(step["kc_id"])
+        if step["kc_id"] in mastered:
+            step["status"], step["passed_over"] = "done", None
+        elif why is None:
+            if step.get("passed_over"):
+                step["status"], step["passed_over"] = "pending", None
+        elif step["status"] == "skipped" or why == "placed" or len(_open_new(result)) > 1:
+            step["status"], step["passed_over"] = "skipped", why
+
+
+def _put_next(result: list[StepDict], edges: Sequence[Edge], likely: set[str]) -> None:
+    """Step 4b (W7). The component :func:`next_component` picks goes to the front of the new
+    steps; the rest keep their order."""
+    new = sorted((s for s in result if s["step_type"] == "new"), key=lambda s: s["order"])
+    chosen = next_component(
+        [uuid.UUID(s["kc_id"]) for s in new],
+        edges,
+        known=[uuid.UUID(s["kc_id"]) for s in new if s["status"] in _CLOSED],
+        likely=[uuid.UUID(k) for k in likely],
+    )
+    for step in new:
+        if step["kc_id"] == str(chosen):
+            step["order"] = min(s["order"] for s in result) - 1
+
+
 def _drop_orphaned_offers(
     result: list[StepDict], blocked_status: Mapping[str, str]
 ) -> list[StepDict]:
@@ -691,7 +763,7 @@ def _drop_orphaned_offers(
                 step["status"] == "proposed"
                 or (_is_external(step) and step["status"] not in _CLOSED)
             )
-            and blocked_status.get(step.get("detour_for") or "", "done") == "done"
+            and blocked_status.get(step.get("detour_for") or "", "done") in _CLOSED
         )
     ]
 
@@ -892,6 +964,11 @@ def revise_steps(
     retention_check_kc_ids: Iterable[uuid.UUID] = (),
     transfer_check_kc_ids: Iterable[uuid.UUID] = (),
     now: datetime | None = None,
+    passed_over: Mapping[uuid.UUID, PassedOver] | None = None,
+    test_out_kc_ids: Iterable[uuid.UUID] = (),
+    edges: Sequence[Edge] | None = None,
+    likely_kc_ids: Iterable[uuid.UUID] = (),
+    choose_next: bool = False,
 ) -> list[StepDict]:
     """Re-derive status/order/hints over an existing step list. Pure, no DB, no LLM — this is
     what makes revision cheap enough to run on every graded answer and profile refresh.
@@ -902,9 +979,13 @@ def revise_steps(
     The steps, in the order they run (each helper documents its own rules):
 
     1-2. ``_close_finished``: mastered steps close; a disproved detour closes.
+    2b. ``_pass_over``: probably-known steps are skipped, or reopened (W7).
     3. ``_drop_orphaned_offers``: an offer whose blocked step is done or gone is dropped.
     0. ``_insert_detour``: ``detour``, then each of ``external_detours``, enters the plan.
     4. ``_sync_reviews``: reviews no longer due close; newly due ones are added.
+    4b. ``_put_next``: when the step being worked on has closed (or ``choose_next``), the
+        next component goes first. Otherwise it is left alone, so the plan does not switch
+        components midway. Needs ``edges``.
     5. ``_reorder``: detour, reviews, new steps, closed steps.
     6. ``_activate_first``: the first open, accepted step becomes active.
     7. ``_refresh_hints``: open steps take the current scaffolding and check flags.
@@ -913,7 +994,10 @@ def revise_steps(
     mastered = {str(kc_id) for kc_id in mastered_kc_ids}
     due_order = [str(kc_id) for kc_id in due_review_kc_ids]
 
+    working_on = min(_open_new(result), key=lambda s: s["order"], default=None)
     _close_finished(result, mastered, {str(kc_id) for kc_id in disproved_kc_ids})
+    skipping = {str(kc_id): why for kc_id, why in (passed_over or {}).items()}
+    _pass_over(result, mastered, skipping)
     blocked_status = {
         step["kc_id"]: step["status"] for step in result if step["step_type"] == "new"
     }
@@ -928,6 +1012,9 @@ def revise_steps(
             now=now,
         )
     _sync_reviews(result, due_order)
+    # `working_on` is the same dict the passes above changed, so its status is the current one.
+    if edges is not None and (choose_next or working_on is None or working_on["status"] in _CLOSED):
+        _put_next(result, edges, {str(kc_id) for kc_id in likely_kc_ids})
     _reorder(result, due_order)
     _activate_first(result)
     _refresh_hints(
@@ -937,6 +1024,10 @@ def revise_steps(
         retention_checks={str(kc_id) for kc_id in retention_check_kc_ids},
         transfer_checks={str(kc_id) for kc_id in transfer_check_kc_ids},
     )
+    offered = {str(kc_id) for kc_id in test_out_kc_ids}
+    for step in result:
+        if step["step_type"] == "new":
+            step["offer_test_out"] = step["status"] != "done" and step["kc_id"] in offered
     return result
 
 
