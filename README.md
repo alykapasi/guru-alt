@@ -29,8 +29,9 @@ evidence the learner can inspect.
   feeds the tracer instead of being rounded to right/wrong.
 - **Adaptive lesson plans.** A policy picks the next KC from mastery, prerequisites and goals, and
   proposes prerequisite detours the learner can take, skip, or disprove.
-- **Learner profile.** Behaviour-derived dimensions of *how* someone learns (not VARK), plus explicit
-  settings that always win over inference.
+- **Learner profile.** Behaviour-derived dimensions of *how* someone learns (not VARK), each a
+  belief with a confidence. Explicit settings are tolerances ("fewer hints") and always win over
+  inference; what a learner says *works* for them is a starting guess their outcomes can overturn.
 - **Grounded tutoring.** Chat, agentic and guided-practice modes answer from the learner's own
   uploads — documents, scans, audio and video — with citations and an honest coverage label.
 

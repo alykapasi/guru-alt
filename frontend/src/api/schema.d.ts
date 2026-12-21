@@ -1612,6 +1612,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/probe-offers/{offer_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decide Probe
+         * @description Take or decline Guru's offer to check a prerequisite. Taking it returns the question.
+         */
+        post: operations["decide_probe_api_v1_probe_offers__offer_id__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/profile": {
         parameters: {
             query?: never;
@@ -1623,6 +1643,29 @@ export interface paths {
         get: operations["get_profile_api_v1_profile_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/profile/claims": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * State Claims
+         * @description Record what the learner says about how they learn (W4), however they said it.
+         *
+         *     Each claim seeds a profile belief at low weight; outcomes overrule it. A tolerance ("no
+         *     videos") is a setting instead (``PUT /preferences/{key}``), and always wins.
+         */
+        post: operations["state_claims_api_v1_profile_claims_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2624,6 +2667,24 @@ export interface components {
             /** Note */
             note?: string | null;
         };
+        /**
+         * BeliefRead
+         * @description One belief behind a dimension (W4): where it sits and how sure Guru is of it. ``mean``
+         *     is a share per category for a categorical belief.
+         */
+        BeliefRead: {
+            /**
+             * Band
+             * @enum {string}
+             */
+            band: "fairly sure" | "still working out";
+            /** Mean */
+            mean: number | {
+                [key: string]: number;
+            };
+            /** Uncertainty */
+            uncertainty: number;
+        };
         /** Body_upload_source_api_v1_sources_upload_post */
         Body_upload_source_api_v1_sources_upload_post: {
             /** File */
@@ -2708,6 +2769,24 @@ export interface components {
             score: number;
         };
         /**
+         * ChoiceStatement
+         * @description Picked from a list: formats that help, or one of ``claims.STEERING_CHOICES``.
+         */
+        ChoiceStatement: {
+            /**
+             * Dimension
+             * @enum {string}
+             */
+            dimension: "format_beliefs" | "steering";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "choice";
+            /** Options */
+            options: string[];
+        };
+        /**
          * ChunkRead
          * @description A stored chunk as exposed for debugging — text + provenance, not the raw vector.
          */
@@ -2732,6 +2811,20 @@ export interface components {
             readonly superseded: boolean;
             /** Text */
             text: string;
+        };
+        /** ClaimRead */
+        ClaimRead: {
+            /**
+             * Dimension
+             * @enum {string}
+             */
+            dimension: "format_beliefs" | "steering";
+            /** Mean */
+            mean: number;
+            /** Target */
+            target: string | null;
+            /** Via */
+            via: string;
         };
         /**
          * ClaimVerdictRead
@@ -3051,6 +3144,16 @@ export interface components {
         };
         /** DimensionRead */
         DimensionRead: {
+            /**
+             * Band
+             * @default still working out
+             * @enum {string}
+             */
+            band: "fairly sure" | "still working out";
+            /** Beliefs */
+            beliefs?: {
+                [key: string]: components["schemas"]["BeliefRead"];
+            };
             /** Key */
             key: string;
             /** Kind */
@@ -3308,6 +3411,7 @@ export interface components {
             };
             /** Estimates */
             estimates: components["schemas"]["KCEstimateRead"][];
+            probe?: components["schemas"]["ProbeOfferRead"] | null;
             /** Score */
             score: number;
         };
@@ -3866,6 +3970,8 @@ export interface components {
         };
         /** LessonStepRead */
         LessonStepRead: {
+            /** Approach Note */
+            approach_note?: string | null;
             /**
              * Check First
              * @default false
@@ -4243,6 +4349,53 @@ export interface components {
             /** Weight */
             weight: number;
         };
+        /**
+         * ProbeDecisionRead
+         * @description The prerequisite and, on accept, the question that checks it (None when declined, or
+         *     when nothing answerable exists for it).
+         */
+        ProbeDecisionRead: {
+            item?: components["schemas"]["ItemRead"] | null;
+            /**
+             * Kc Id
+             * Format: uuid
+             */
+            kc_id: string;
+        };
+        /** ProbeDecisionSubmit */
+        ProbeDecisionSubmit: {
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "accept" | "decline";
+        };
+        /**
+         * ProbeOfferRead
+         * @description Guru's offer, after a failed answer, to check the likeliest prerequisite (W3/W4).
+         *
+         *     ``auto`` means it is already running because the learner switched that on: open the probe
+         *     with ``POST /probe-offers/{offer_id}`` and ``accept``. ``offer_auto_switch`` asks the
+         *     learner, once, whether Guru should run such checks without asking.
+         */
+        ProbeOfferRead: {
+            /** Auto */
+            auto: boolean;
+            /**
+             * Kc Id
+             * Format: uuid
+             */
+            kc_id: string;
+            /** Kc Name */
+            kc_name: string;
+            /** Offer Auto Switch */
+            offer_auto_switch: boolean;
+            /**
+             * Offer Id
+             * Format: uuid
+             */
+            offer_id: string;
+        };
         /** ProfileSnapshotRead */
         ProfileSnapshotRead: {
             /** Dimensions */
@@ -4339,6 +4492,19 @@ export interface components {
             };
             /** Status */
             status: string;
+        };
+        /**
+         * RankingStatement
+         * @description Formats ordered from most to least helpful.
+         */
+        RankingStatement: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "ranking";
+            /** Order */
+            order: string[];
         };
         /** ReadinessReport */
         ReadinessReport: {
@@ -4520,6 +4686,27 @@ export interface components {
             prereq_name: string;
             /** Prereq Slug */
             prereq_slug: string;
+        };
+        /**
+         * ScaleStatement
+         * @description A position on a scale from 0 to 1: how much a format helps, or how much Guru should
+         *     lead. A format scale names its format in ``target``.
+         */
+        ScaleStatement: {
+            /**
+             * Dimension
+             * @enum {string}
+             */
+            dimension: "format_beliefs" | "steering";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "scale";
+            /** Target */
+            target?: string | null;
+            /** Value */
+            value: number;
         };
         /**
          * SessionListRead
@@ -4709,6 +4896,14 @@ export interface components {
             /** Window Hours */
             window_hours: number;
         };
+        /**
+         * StatedClaimsRead
+         * @description What was recorded. Empty when free text said nothing a belief covers.
+         */
+        StatedClaimsRead: {
+            /** Claims */
+            claims: components["schemas"]["ClaimRead"][];
+        };
         /** StoreRetentionRead */
         StoreRetentionRead: {
             /** Disposition */
@@ -4841,6 +5036,19 @@ export interface components {
         SuspendRequest: {
             /** Reason */
             reason: string;
+        };
+        /**
+         * TextStatement
+         * @description In the learner's own words. Only the claims found in it are kept.
+         */
+        TextStatement: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "text";
+            /** Text */
+            text: string;
         };
         /** TopicCreate */
         TopicCreate: {
@@ -7401,6 +7609,41 @@ export interface operations {
             };
         };
     };
+    decide_probe_api_v1_probe_offers__offer_id__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                offer_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProbeDecisionSubmit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProbeDecisionRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_profile_api_v1_profile_get: {
         parameters: {
             query?: never;
@@ -7417,6 +7660,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProfileSnapshotRead"];
+                };
+            };
+        };
+    };
+    state_claims_api_v1_profile_claims_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChoiceStatement"] | components["schemas"]["ScaleStatement"] | components["schemas"]["RankingStatement"] | components["schemas"]["TextStatement"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatedClaimsRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

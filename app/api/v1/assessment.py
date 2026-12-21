@@ -2,9 +2,11 @@
 
 import uuid
 
+import structlog
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import CurrentLearner, LLMClientDep, SessionDep
 from app.core.config import get_settings
@@ -17,10 +19,16 @@ from app.schemas.assessment import (
     ItemCreate,
     ItemRead,
     KCEstimateRead,
+    ProbeDecisionRead,
+    ProbeDecisionSubmit,
+    ProbeOfferRead,
     ReviewItemRead,
 )
 from app.services import assessment as svc
+from app.services import probes as probes_svc
 from app.services import session_runner as session_runner_svc
+
+log = structlog.get_logger(__name__)
 
 GRADABLE = AUTO_GRADABLE | RUBRIC_GRADABLE | SELF_GRADABLE
 """Every item type the answer loop can grade: objective, open (rubric), and self-rated."""
@@ -70,6 +78,8 @@ async def answer_item(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             f"{item.item_type} items need self-grading (not yet available)",
         )
+    # Read before grading: a duplicate attempt rolls back inside, expiring the item and learner.
+    item_type, learner_id = ItemType(item.item_type), learner.id
     try:
         result, states = await svc.answer_item(session, learner.id, item, submission, llm=llm)
     except (InvalidResponse, SelfGradeError) as exc:
@@ -79,14 +89,68 @@ async def answer_item(
         raise HTTPException(
             status.HTTP_502_BAD_GATEWAY, "automatic grading failed; please retry"
         ) from exc
+    estimates = [KCEstimateRead.model_validate(s) for s in states]
     return GradeRead(
         score=result.score,
         correct=result.correct,
         detail=result.detail,
-        estimates=[KCEstimateRead.model_validate(s) for s in states],
+        estimates=estimates,
         component_scores=result.component_scores,
         diagnoses=result.diagnoses,
+        probe=await _probe_offer(session, learner_id, item_type, result.score, estimates),
     )
+
+
+async def _probe_offer(
+    session: AsyncSession,
+    learner_id: uuid.UUID,
+    item_type: ItemType,
+    score: float,
+    estimates: list[KCEstimateRead],
+) -> ProbeOfferRead | None:
+    """The probe offer for a failed, graded answer. Best-effort: the grade has committed, and
+    a failed offer must not turn it into an error."""
+    if item_type in SELF_GRADABLE:
+        return None  # a self-rating is not evidence of a gap (S56)
+    try:
+        offer = await probes_svc.offer_after_answer(
+            session, learner_id, kc_ids=[e.kc_id for e in estimates], score=score
+        )
+    except Exception:
+        log.exception("probes.offer_failed", learner_id=str(learner_id))
+        await session.rollback()
+        return None
+    if offer is None:
+        return None
+    return ProbeOfferRead(
+        offer_id=offer.offer_id,
+        kc_id=offer.kc_id,
+        kc_name=offer.kc_name,
+        auto=offer.auto,
+        offer_auto_switch=offer.offer_auto_switch,
+    )
+
+
+@router.post("/probe-offers/{offer_id}", response_model=ProbeDecisionRead)
+async def decide_probe(
+    offer_id: uuid.UUID,
+    submission: ProbeDecisionSubmit,
+    session: SessionDep,
+    learner: CurrentLearner,
+    llm: LLMClientDep,
+):
+    """Take or decline Guru's offer to check a prerequisite. Taking it returns the question."""
+    try:
+        kc_id, item = await probes_svc.decide(
+            session, learner.id, offer_id, submission.decision, llm
+        )
+    except probes_svc.OfferNotFound as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "probe offer not found") from exc
+    except probes_svc.OfferAlreadyDecided as exc:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "this offer was already answered the other way"
+        ) from exc
+    return ProbeDecisionRead(kc_id=kc_id, item=None if item is None else svc.item_to_read(item))
 
 
 class RevealRead(BaseModel):

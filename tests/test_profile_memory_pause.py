@@ -66,7 +66,14 @@ async def test_a_paused_learners_profile_does_not_read_their_messages(
 
 async def test_pausing_keeps_what_the_messages_already_showed(db_session: AsyncSession) -> None:
     learner = await _rich_learner(db_session)
-    interests = json.dumps({"interests": ["basketball", "cooking"]})
+    interests = json.dumps(
+        {
+            "interests": [
+                {"topic": "basketball", "messages": [1]},
+                {"topic": "cooking", "messages": [1]},
+            ]
+        }
+    )
     await svc.refresh_profile(
         db_session, learner.id, _sequenced_client([ERROR_TYPE, GOALS, interests])
     )
@@ -113,7 +120,14 @@ async def test_the_profile_marks_message_dimensions_paused(
 ) -> None:
     long_message = " ".join(["I like basketball and cooking pasta after school."] * 5)
     await _say(db_session, api_learner, long_message, _now())
-    interests = json.dumps({"interests": ["basketball", "cooking"]})
+    interests = json.dumps(
+        {
+            "interests": [
+                {"topic": "basketball", "messages": [1]},
+                {"topic": "cooking", "messages": [1]},
+            ]
+        }
+    )
     app.dependency_overrides[get_llm_client] = lambda: _sequenced_client([interests])
     try:
         r = await api_client.post(f"{API}/profile/refresh")

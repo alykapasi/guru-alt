@@ -2,7 +2,6 @@
 
 import uuid
 
-import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.learning.profile_estimators import DIMENSION_SPECS, EstimatorContext, _estimate_note_format
@@ -47,8 +46,17 @@ async def test_majority_format_emitted(db_session: AsyncSession) -> None:
     estimate, _ = await _estimate_note_format(_ctx(db_session, learner.id))
     assert estimate is not None
     assert estimate.value == "narrative"
-    # 3 explicit choices: 2 narrative (share=2/3) → uncertainty=1-2/3=1/3≈0.33
-    assert estimate.uncertainty == pytest.approx(round(1 - 2 / 3, 2))
+    # Three choices are a thin belief (W4): a majority, but not yet a settled one.
+    assert estimate.uncertainty > 0.35
+
+
+async def test_consistent_choices_settle_the_belief(db_session: AsyncSession) -> None:
+    learner = await _learner_with_notes(db_session, ["outline"] * 12)
+    estimate, _ = await _estimate_note_format(_ctx(db_session, learner.id))
+    assert estimate is not None
+    assert estimate.value == "outline"
+    assert estimate.uncertainty <= 0.35
+    assert estimate.belief is not None and "note_format" in estimate.belief
 
 
 async def test_no_majority_emits_nothing(db_session: AsyncSession) -> None:

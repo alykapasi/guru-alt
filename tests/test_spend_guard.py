@@ -228,7 +228,9 @@ async def test_background_work_refused_is_deferred_quietly(
 
     monkeypatch.setattr(tasks, "SessionFactory", factory)
     monkeypatch.setattr(
-        tasks, "build_llm_client", lambda _s: fake_llm_client('{"interests": ["chess"]}')
+        tasks,
+        "build_llm_client",
+        lambda _s: fake_llm_client('{"interests": [{"topic": "chess", "messages": [1]}]}'),
     )
     conversation = Conversation(learner_id=learner_id)
     db_session.add(conversation)

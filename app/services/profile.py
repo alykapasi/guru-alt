@@ -18,7 +18,7 @@ from sqlalchemy import ColumnElement, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
-from app.learning import mastery
+from app.learning import claims, mastery
 from app.learning.profile_estimators import (
     DIMENSION_SPECS,
     DimensionEstimate,
@@ -32,7 +32,17 @@ from app.models.chat import Conversation, Message
 from app.models.learner import Learner
 from app.models.learning import LearningEvent
 from app.models.lesson_plan import LessonPlan
+from app.models.preference import LearnerPreference
 from app.models.profile import LearnerProfile, ProfileDimension
+
+PROFILE_EVIDENCE_EVENTS = (
+    "observation",
+    claims.STATED_CLAIM_EVENT,
+    mastery.PROBE_RESPONSE_EVENT,
+    mastery.DETOUR_OUTCOME_EVENT,
+)
+"""Events some dimension is estimated from; a new one means the profile is behind (S43). A
+stated claim, a probe answered and a detour closed move the format and steering beliefs (W4)."""
 
 
 async def _load_events(session: AsyncSession, learner_id: uuid.UUID) -> list[LearningEvent]:
@@ -118,6 +128,7 @@ async def _upsert_dimension(
                 key=spec.key,
                 value=result.value,
                 uncertainty=result.uncertainty,
+                belief=result.belief,
                 kind=spec.kind,
                 source=spec.source,
                 input_fingerprint=fingerprint,
@@ -126,6 +137,7 @@ async def _upsert_dimension(
         return
     dim.value = result.value
     dim.uncertainty = result.uncertainty
+    dim.belief = result.belief
     dim.kind = spec.kind
     dim.source = spec.source
     dim.input_fingerprint = fingerprint
@@ -138,19 +150,25 @@ async def latest_evidence_at(session: AsyncSession, learner_id: uuid.UUID) -> da
     changed — which is what a refresh over unchanged evidence was doing, several model calls
     at a time.
 
-    Graded observations only, because that is the evidence the estimators actually read:
-    ``profile_estimators._observations`` drops every self-rated row, and no estimator reads
-    the raw stream. A cursor that moved on a ``self_report`` would therefore claim new
-    evidence for a recompute that provably cannot produce a different answer — a full pass
-    over DIMENSION_SPECS, model-backed classifier included, plus ``_revise_lesson_plans``,
-    per review batch (S56). Self-rating asks for a review, not for a re-read of the learner.
+    Only ``PROFILE_EVIDENCE_EVENTS``, because that is the evidence the estimators actually
+    read: ``profile_estimators._observations`` drops every self-rated row. A cursor that moved
+    on a ``self_report`` would therefore claim new evidence for a recompute that provably
+    cannot produce a different answer — a full pass over DIMENSION_SPECS, model-backed
+    classifier included, plus ``_revise_lesson_plans``, per review batch (S56). Self-rating
+    asks for a review, not for a re-read of the learner. A guidance setting changed counts
+    too: steering reads it as a weak claim (W4).
     Admin-visit messages are excluded like everywhere else the learner's evidence is read (S43),
     and so is anything the profile may not read while memory is paused (O07).
     """
     newest_event = await session.scalar(
         select(func.max(LearningEvent.created_at)).where(
             LearningEvent.learner_id == learner_id,
-            LearningEvent.event_type == "observation",
+            LearningEvent.event_type.in_(PROFILE_EVIDENCE_EVENTS),
+        )
+    )
+    newest_setting = await session.scalar(
+        select(func.max(LearnerPreference.updated_at)).where(
+            LearnerPreference.learner_id == learner_id, LearnerPreference.key == "guidance"
         )
     )
     newest_message = await session.scalar(
@@ -159,7 +177,7 @@ async def latest_evidence_at(session: AsyncSession, learner_id: uuid.UUID) -> da
         .join(Learner, Learner.id == Conversation.learner_id)
         .where(Conversation.learner_id == learner_id, *readable_own_messages())
     )
-    stamps = [s for s in (newest_event, newest_message) if s is not None]
+    stamps = [s for s in (newest_event, newest_message, newest_setting) if s is not None]
     return max(stamps) if stamps else None
 
 
@@ -195,6 +213,14 @@ async def refresh_profile(
             events=await _load_events(session, learner_id),
             messages=await _load_own_messages(session, learner_id),
             llm=llm,
+            now=datetime.now(UTC),
+            subject_starts=list(
+                (
+                    await session.scalars(
+                        select(LessonPlan.created_at).where(LessonPlan.learner_id == learner_id)
+                    )
+                ).all()
+            ),
         )
         stored = {
             key: fingerprint

@@ -410,6 +410,33 @@ class LearnerProfile(Protocol):
   multi-representation).
 - **Learner-facing & privacy.** Surfaced on the dashboard ("how you learn"); the learner can view and
   **reset** dimensions. Sensitive data — in scope for the privacy gate (MASTERPLAN §8).
+- **Beliefs, not counts (W4).** Every dimension's uncertainty comes from a posterior over its
+  evidence, never from how many answers there were (`app/learning/posterior.py`): a Beta for rates
+  (persistence, engagement, goal orientation, each interest's share of messages, steering), a
+  Normal-Gamma for unbounded quantities (log answer time early and late, target difficulty, drift,
+  hints per answer, writing grade, log session length), a Dirichlet for categories (error type,
+  note format, start hour). Consistent evidence settles a belief faster than scattered evidence of
+  the same size. `value` stays what was observed; the posterior is stored in
+  `profile_dimensions.belief`. Evidence halves every 60 days and is discounted again for each
+  subject started since, so a stale belief looks stale. All of it uncalibrated.
+- **Confidence band.** At uncertainty ≤ `CONFIDENT_UNCERTAINTY` (0.35) a belief is "fairly sure",
+  otherwise "still working out"; the profile API returns the band and each belief behind it. The
+  planner draws each parameter from its belief once it is fairly sure and uses the plain default
+  before, so exploration fades as confidence rises. The format is always a Thompson draw (W1).
+- **Tolerances and claims.** A setting (`app/learning/preferences.py`) is a tolerance and always
+  wins. What a learner says *works* for them is a stated claim (`app/learning/claims.py`): picked
+  from a list, set on a scale, ranked, or written in their own words (mapped to claims by `FAST`;
+  only the claims are kept). Each is a `stated_claim` event that seeds its belief at
+  `STATED_PRIOR_STRENGTH` (two outcomes' worth), so outcomes overturn it. When the format drawn
+  goes against a stated one because the learner's own evidence favours it, the step carries
+  `approach_note`.
+- **Steering and the probe offer.** `steering` is how much the learner wants Guru to lead: seeded by
+  a stated claim and the guidance setting, moved by what they did with offers (an exploration
+  detour taken or skipped, a probe accepted or declined). After a failed answer Guru offers to check
+  the likeliest prerequisite (the grader's named one, else the one W3 would blame most); the offer
+  rides on the grade and `POST /probe-offers/{id}` takes or declines it. It runs by itself only
+  under the `auto_probe` setting, which Guru never sets: once steering is fairly sure and at least
+  `STEERING_SWITCH_MEAN`, an offer suggests the switch, once.
 
 ---
 

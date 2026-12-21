@@ -24,7 +24,6 @@ from app.learning.profile_estimators import (
     _estimate_optimal_challenge,
     _estimate_pace,
     _estimate_persistence,
-    _estimate_score_by_format,
     _estimate_session_logistics,
     _estimate_within_session_accuracy_drift,
     _observations,
@@ -94,6 +93,8 @@ def _ctx(
         events=events,
         messages=messages or [],
         llm=llm or fake_llm_client(),
+        # Beside the fixture events, so they count in full: aging has its own tests.
+        now=datetime(2026, 1, 1, 12, tzinfo=UTC),
     )
 
 
@@ -397,12 +398,42 @@ async def test_estimate_goal_orientation_classifies_via_llm(db_session: AsyncSes
     await db_session.flush()
     db_session.add(Conversation(learner_id=learner.id, goal="I want to truly understand calculus"))
     await db_session.flush()
-    reply = json.dumps({"orientation": "mastery", "confidence": 0.8})
+    reply = json.dumps({"goals": [{"goal": 1, "orientation": "mastery", "confidence": 0.8}]})
     ctx = _ctx(db_session, [], llm=fake_llm_client(reply), learner_id=learner.id)
     estimate, usage = await _estimate_goal_orientation(ctx)
     assert estimate is not None
-    assert estimate.value == {"orientation": "mastery", "confidence": 0.8}
+    # One goal is one outcome on a flat belief: mastery-leaning, but far from settled.
+    assert estimate.value == {"orientation": "mastery", "confidence": 0.6}
+    assert estimate.uncertainty > 0.35
     assert usage.output_tokens > 0
+
+
+async def test_goal_orientation_is_surer_when_goals_agree(db_session: AsyncSession) -> None:
+    """Uncertainty comes from the belief: goals that agree settle it, mixed goals do not."""
+
+    async def estimate_for(orientations: list[str]) -> float:
+        learner = Learner(handle=f"l-{uuid.uuid4().hex[:8]}")
+        db_session.add(learner)
+        await db_session.flush()
+        for i in range(len(orientations)):
+            db_session.add(Conversation(learner_id=learner.id, goal=f"goal {i}"))
+        await db_session.flush()
+        reply = json.dumps(
+            {
+                "goals": [
+                    {"goal": i, "orientation": o, "confidence": 0.9}
+                    for i, o in enumerate(orientations, 1)
+                ]
+            }
+        )
+        ctx = _ctx(db_session, [], llm=fake_llm_client(reply), learner_id=learner.id)
+        estimate, _ = await _estimate_goal_orientation(ctx)
+        assert estimate is not None
+        return estimate.uncertainty
+
+    agreeing = await estimate_for(["mastery"] * 4)
+    mixed = await estimate_for(["mastery", "performance"] * 2)
+    assert agreeing < mixed
 
 
 async def test_estimate_goal_orientation_tolerates_unparseable_reply(
@@ -430,12 +461,36 @@ async def test_estimate_interests_no_messages_returns_none(db_session: AsyncSess
 
 async def test_estimate_interests_extracts_and_dedupes_via_llm(db_session: AsyncSession) -> None:
     messages = [_msg("I love playing basketball on weekends")]
-    reply = json.dumps({"interests": ["basketball", "basketball"]})
+    reply = json.dumps(
+        {
+            "interests": [
+                {"topic": "basketball", "messages": [1]},
+                {"topic": "basketball", "messages": [1]},
+            ]
+        }
+    )
     ctx = _ctx(db_session, [], messages=messages, llm=fake_llm_client(reply))
     estimate, usage = await _estimate_interests(ctx)
     assert estimate is not None
     assert estimate.value == ["basketball"]
     assert usage.output_tokens > 0
+
+
+async def test_an_interest_no_message_supports_is_dropped(db_session: AsyncSession) -> None:
+    """The model must point at the messages behind a topic: one it cannot is a guess."""
+    messages = [_msg("I love playing basketball on weekends")]
+    reply = json.dumps(
+        {
+            "interests": [
+                {"topic": "cooking", "messages": []},
+                {"topic": "chess", "messages": [7]},
+                "basketball",
+            ]
+        }
+    )
+    ctx = _ctx(db_session, [], messages=messages, llm=fake_llm_client(reply))
+    estimate, _ = await _estimate_interests(ctx)
+    assert estimate is None
 
 
 async def test_estimate_interests_empty_list_returns_none(db_session: AsyncSession) -> None:
@@ -504,35 +559,6 @@ async def test_estimate_session_logistics_computes_typical_length(
     estimate, _ = await _estimate_session_logistics(_ctx(db_session, events))
     assert estimate is not None
     assert estimate.value["typical_session_minutes"] == pytest.approx(15.0)
-
-
-# --- format_effectiveness --------------------------------------------------
-
-
-async def test_estimate_score_by_format_needs_at_least_two_formats(
-    db_session: AsyncSession,
-) -> None:
-    item = Item(item_type=ItemType.MCQ, stem="Q", answer_key={"choices": ["A"], "correct": 0})
-    db_session.add(item)
-    await db_session.flush()
-    events = [_obs(score=1.0, item_id=item.id, minutes_offset=i) for i in range(5)]
-    estimate, usage = await _estimate_score_by_format(_ctx(db_session, events))
-    assert estimate is None
-    assert usage.total_tokens == 0
-
-
-async def test_estimate_score_by_format_compares_formats(db_session: AsyncSession) -> None:
-    mcq = Item(item_type=ItemType.MCQ, stem="Q1", answer_key={"choices": ["A"], "correct": 0})
-    cloze = Item(item_type=ItemType.CLOZE, stem="Q2", answer_key={"blanks": ["x"]})
-    db_session.add_all([mcq, cloze])
-    await db_session.flush()
-    events = [_obs(score=1.0, item_id=mcq.id, minutes_offset=i) for i in range(3)] + [
-        _obs(score=0.0, item_id=cloze.id, minutes_offset=10 + i) for i in range(3)
-    ]
-    estimate, _ = await _estimate_score_by_format(_ctx(db_session, events))
-    assert estimate is not None
-    assert estimate.value["mcq"]["mean_score"] == pytest.approx(1.0)
-    assert estimate.value["cloze"]["mean_score"] == pytest.approx(0.0)
 
 
 # --- S45: estimators sample attempts, not per-KC evidence rows ---------------

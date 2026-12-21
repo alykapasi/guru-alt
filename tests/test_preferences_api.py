@@ -32,7 +32,14 @@ async def test_every_setting_is_listed_with_where_it_came_from(
         await api_client.get(f"{API}/preferences", params={"subject_id": str(subject_id)})
     ).json()
     by_key = {p["key"]: p for p in listed}
-    assert set(by_key) == {"guidance", "explanation_level", "note_format", "hints", "pace"}
+    assert set(by_key) == {
+        "guidance",
+        "explanation_level",
+        "note_format",
+        "hints",
+        "pace",
+        "auto_probe",
+    }
     assert by_key["pace"]["value"] == "brisk" and by_key["pace"]["source"] == "global"
     assert by_key["pace"]["global_value"] == "brisk"
     assert by_key["pace"]["options"] == ["auto", "brisk", "standard", "unhurried"]

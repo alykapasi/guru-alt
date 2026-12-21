@@ -60,6 +60,9 @@ class ProfileDimension(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     key: Mapped[str] = mapped_column(index=True)
     value: Mapped[Any] = mapped_column(JSONB)
     uncertainty: Mapped[float] = mapped_column(default=1.0)
+    # The posterior behind ``value`` and ``uncertainty``, by name (W4): what the planner draws
+    # from. NULL on a row not recomputed since beliefs existed.
+    belief: Mapped[dict[str, Any] | None] = mapped_column(JSONB, default=None)
     kind: Mapped[str] = mapped_column()  # "trait" | "state"
     source: Mapped[str] = mapped_column()  # "behavioral" | "self_report"
     # What a model-backed estimator last judged (S43): the same fingerprint means the same

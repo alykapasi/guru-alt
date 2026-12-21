@@ -15,6 +15,8 @@ export const OPTION_LABELS: Record<string, string> = {
   more: "More hints",
   brisk: "Brisk",
   unhurried: "Unhurried",
+  off: "Ask me first",
+  on: "Check without asking",
 };
 
 export const optionLabel = (value: string) => OPTION_LABELS[value] ?? value;
@@ -31,4 +33,6 @@ export const OVERRIDDEN_DIMENSIONS: Record<string, string> = {
 export const VALUE_CAPTIONS: Record<string, string> = {
   guided: "Guru can add a detour on its own when you are stuck.",
   exploration: "Guru offers detours; you decide.",
+  off: "When an answer may be down to an earlier idea, Guru offers to check it.",
+  on: "When an answer may be down to an earlier idea, Guru checks it straight away.",
 };

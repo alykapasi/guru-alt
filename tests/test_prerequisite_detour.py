@@ -912,16 +912,17 @@ async def test_a_detour_asks_in_a_format_that_can_say_why(db_session: AsyncSessi
 
 
 async def test_a_format_preference_does_not_override_a_detour(db_session: AsyncSession) -> None:
-    """``score_by_format`` answers "which formats does this learner do well on", which is the
-    wrong question to ask of a step whose whole purpose is to find something out."""
+    """``format_beliefs`` answers "which formats help this learner", which is the wrong
+    question to ask of a step whose whole purpose is to find something out."""
     learner, subject, _prereq, _blocked = await _stuck(db_session)
     db_session.add(
         ProfileDimension(
             learner_id=learner.id,
-            key="score_by_format",
+            key="format_beliefs",
+            # Settled far apart, so the day's draw picks "flashcard" whatever the seed.
             value={
-                "flashcard": {"mean_score": 0.9, "mean_difficulty": 0.5},
-                "mcq": {"mean_score": 0.5, "mean_difficulty": 0.5},
+                "flashcard": {"alpha": 400.0, "beta": 1.0},
+                "mcq": {"alpha": 1.0, "beta": 400.0},
             },
             uncertainty=0.3,
             kind="trait",

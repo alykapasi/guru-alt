@@ -114,18 +114,39 @@ KNOBS: list[Knob] = [
         settled_by="whether persistence-adjusted pacing changes completion or retention",
     ),
     Knob(
-        id="format.difficulty_band",
-        where="app.learning.lesson_plan.FORMAT_DIFFICULTY_BAND",
-        value=0.1,
-        governs="how close two formats' difficulties must be to count as interchangeable",
-        settled_by="the difficulty difference learners actually notice between formats",
+        id="profile.confident_uncertainty",
+        where="app.learning.posterior.CONFIDENT_UNCERTAINTY",
+        value=0.35,
+        governs="the uncertainty at or below which a profile belief steers the planner (W4)",
+        settled_by="the point past which acting on a belief beats the plain default",
     ),
     Knob(
-        id="format.score_margin",
-        where="app.learning.lesson_plan.FORMAT_SCORE_MARGIN",
-        value=0.1,
-        governs="how much better one format must score before it is preferred",
-        settled_by="the margin at which a format difference stops being sampling noise",
+        id="profile.evidence_half_life_days",
+        where="app.learning.posterior.EVIDENCE_HALF_LIFE_DAYS",
+        value=60.0,
+        governs="how fast evidence about how someone learns fades (W4)",
+        settled_by="how long a learner's measured preferences stay predictive",
+    ),
+    Knob(
+        id="profile.new_subject_keep",
+        where="app.learning.posterior.NEW_SUBJECT_KEEP",
+        value=0.8,
+        governs="what profile evidence keeps when the learner starts a new subject (W4)",
+        settled_by="whether beliefs carry over between subjects or have to be relearned",
+    ),
+    Knob(
+        id="profile.stated_prior_strength",
+        where="app.learning.claims.STATED_PRIOR_STRENGTH",
+        value=2.0,
+        governs="how many outcomes a learner's own claim about what works is worth (W4)",
+        settled_by="how often stated claims agree with what outcomes later show",
+    ),
+    Knob(
+        id="probe.steering_switch_mean",
+        where="app.services.probes.STEERING_SWITCH_MEAN",
+        value=0.7,
+        governs="how far steering must lean to Guru before the auto-probe switch is offered",
+        settled_by="the share of learners offered the switch who take it and keep it on",
     ),
     Knob(
         id="activity.momentum_up_ratio",
@@ -224,10 +245,10 @@ def live() -> dict[str, float]:
     want to know what numbers are in force.
     """
     from app.core.config import get_settings
-    from app.learning import activity, tracer
+    from app.learning import activity, claims, posterior, tracer
     from app.learning import lesson_plan as learning_plan
     from app.rag.adapters import pdf
-    from app.services import placement
+    from app.services import placement, probes
 
     s = get_settings()
     return {
@@ -242,8 +263,11 @@ def live() -> dict[str, float]:
         "profile.help_seeking_low": float(learning_plan.HELP_SEEKING_LOW),
         "profile.help_seeking_high": float(learning_plan.HELP_SEEKING_HIGH),
         "profile.persistence_high": float(learning_plan.PERSISTENCE_HIGH),
-        "format.difficulty_band": float(learning_plan.FORMAT_DIFFICULTY_BAND),
-        "format.score_margin": float(learning_plan.FORMAT_SCORE_MARGIN),
+        "profile.confident_uncertainty": float(posterior.CONFIDENT_UNCERTAINTY),
+        "profile.evidence_half_life_days": float(posterior.EVIDENCE_HALF_LIFE_DAYS),
+        "profile.new_subject_keep": float(posterior.NEW_SUBJECT_KEEP),
+        "profile.stated_prior_strength": float(claims.STATED_PRIOR_STRENGTH),
+        "probe.steering_switch_mean": float(probes.STEERING_SWITCH_MEAN),
         "activity.momentum_up_ratio": float(activity.MOMENTUM_UP_RATIO),
         "activity.momentum_down_ratio": float(activity.MOMENTUM_DOWN_RATIO),
         "placement.some.ability": float(placement._ESTIMATE_BY_LEVEL["some"].ability),

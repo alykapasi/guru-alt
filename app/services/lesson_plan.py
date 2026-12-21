@@ -277,13 +277,14 @@ async def _due_review_kc_ids(
 async def _scaffolding(session: AsyncSession, learner_id: uuid.UUID) -> engine.ScaffoldingHints:
     snapshot = await profile_svc.get_snapshot(session, learner_id)
     values = {d.key: d.value for d in snapshot}
+    beliefs = {d.key: d.belief for d in snapshot if d.belief is not None}
     # Seeded by learner and UTC day (W1): a plan is revised on every graded answer, and a fresh
-    # draw each time would flip the format mid-session. A day stays stable; tomorrow explores.
+    # draw each time would flip a parameter mid-session. A day stays stable; tomorrow explores.
     rng = seeded_rng(learner_id, datetime.now(UTC).date().isoformat())
-    return engine.scaffolding_from_profile(values, rng=rng)
+    return engine.scaffolding_from_profile(values, beliefs=beliefs, rng=rng)
 
 
-def _open_detour_keys(steps: Iterable[Any]) -> set[tuple[str, str]]:
+def open_detour_keys(steps: Iterable[Any]) -> set[tuple[str, str]]:
     """``(prerequisite, blocked)`` for every detour step still open — taken (pending/active)
     or merely offered (proposed); see ``engine.OPEN_DETOUR_STATUSES``.
 
@@ -633,7 +634,7 @@ async def _apply_revision(
     see the very outcome this call is supposed to be noticing as new.
     """
     guidance = await preferences_svc.guidance_for(session, learner_id, plan.subject_id)
-    open_detours_before = _open_detour_keys(plan.steps)
+    open_detours_before = open_detour_keys(plan.steps)
     if outcomes_before is None:
         outcomes_before = _closed_detours(plan.steps)
     now = datetime.now(UTC)
@@ -699,7 +700,7 @@ async def _apply_revision(
     # is already open or whose KC turned out to be mastered, and counting a decision that
     # changed nothing would make the cap fire on detours the learner was never sent on.
     if detour is not None:
-        inserted = _open_detour_keys(revised) - open_detours_before
+        inserted = open_detour_keys(revised) - open_detours_before
         if (str(detour.prereq_kc_id), str(detour.blocked_kc_id)) in inserted:
             mastery.record_detour(
                 session,

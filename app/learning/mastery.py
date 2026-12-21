@@ -1584,6 +1584,16 @@ async def detour_attempts(
     return counts
 
 
+PROBE_OFFER_EVENT = "probe_offer"
+"""Guru offered to check the likeliest prerequisite after a failed answer (W3/W4): "this may be
+down to X, want to check it?". Tagged to the component that was failed, like ``DETOUR_EVENT``.
+A decision about what to offer, not evidence about the learner's ability."""
+
+PROBE_RESPONSE_EVENT = "probe_response"
+"""What the learner did with a probe offer: ``accept`` or ``decline``, or ``auto`` when it ran
+by itself because they switched that on. Read by the steering belief (W4)."""
+
+
 DETOUR_OUTCOME_EVENT = "detour_outcome"
 """``LearningEvent.event_type`` for how a detour ended (S11): the gap was real
 (``"mastered"``), it wasn't (``"disproved"``), or the learner declined the trip
