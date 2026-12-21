@@ -494,7 +494,10 @@ class LearnerProfile(Protocol):
   the likeliest prerequisite (the grader's named one, else the one W3 would blame most); the offer
   rides on the grade and `POST /probe-offers/{id}` takes or declines it. It runs by itself only
   under the `auto_probe` setting, which Guru never sets: once steering is fairly sure and at least
-  `STEERING_SWITCH_MEAN`, an offer suggests the switch, once.
+  `GURU_LEADS_MEAN` (`app/services/steering.py`), an offer suggests the switch, once. A settled
+  lean either way also tells the tutor who takes the lead, except while a question is on the
+  table. A first lesson's choice (try first, or see an example) is stored as a stated claim here,
+  not as a setting (W9).
 
 ---
 

@@ -9,10 +9,13 @@ export function AnswerForm({
   item,
   pending,
   onAnswer,
+  quiet = false,
 }: {
   item: Item;
   pending: boolean;
   onAnswer: (response: Record<string, unknown>) => void;
+  /** Beside something else that is the page's main action, so its button does not compete. */
+  quiet?: boolean;
 }) {
   const [text, setText] = useState("");
   const choices = (item.presentation as { choices?: string[] } | null | undefined)?.choices;
@@ -50,7 +53,7 @@ export function AnswerForm({
       />
       <button
         type="submit"
-        className="btn btn-primary btn-sm w-fit"
+        className={`btn btn-sm w-fit ${quiet ? "btn-outline" : "btn-primary"}`}
         disabled={!text.trim() || pending}
       >
         {pending ? "Marking…" : "Check answer"}

@@ -46,6 +46,36 @@ it("labels administrator messages and replies in persisted history", () => {
   expect(screen.getByText("Reply to admin")).toBeInTheDocument();
 });
 
+describe("a reply past the length limit (W9)", () => {
+  const long = ["First.", "Second.", "Third."].map((n) => `${n} ${"word ".repeat(100)}`);
+  const reply = { ...message("r1", long.join("\n\n")), role: "assistant" };
+  const arriving = { userContent: "Why?", assistantText: long.join("\n\n"), toolCalls: [] };
+
+  it("shows the first part and gives the rest on request, losing nothing", async () => {
+    renderList({ messages: [reply] });
+    expect(screen.getByText(/First\./)).toBeInTheDocument();
+    expect(screen.queryByText(/Second\./)).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Keep going" }));
+    await userEvent.click(screen.getByRole("button", { name: "Keep going" }));
+    expect(screen.getByText(/Third\./)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Keep going" })).toBeNull();
+  });
+
+  it("keeps open what was opened while the reply was still arriving", async () => {
+    const props = {
+      goal: null,
+      awaitingGoalAccept: false,
+      onAcceptGoal: () => {},
+      onCitationClick: () => {},
+    };
+    const { rerender } = render(<MessageList {...props} messages={[]} pending={arriving} />);
+    await userEvent.click(screen.getByRole("button", { name: "Keep going" }));
+    rerender(<MessageList {...props} messages={[reply]} pending={null} />);
+    expect(screen.getByText(/Second\./)).toBeInTheDocument();
+    expect(screen.queryByText(/Third\./)).toBeNull();
+  });
+});
+
 describe("MessageList", () => {
   it("offers no way back when the page is the whole conversation", () => {
     renderList({ hasEarlier: false });

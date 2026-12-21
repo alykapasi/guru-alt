@@ -2,9 +2,11 @@ import { useCallback, useEffect, useState } from "react";
 import type { LessonView } from "./lessonView";
 
 /** The first lesson (Stage C): onboarding as a short lesson rather than a survey. Small
- * choices the learner makes while learning say how they like to learn, and the end of the
- * lesson offers them back as settings, saved only if the learner says so (an explicit
- * setting pins: docs/MASTERPLAN.md, S02). Nothing here asks "how do you learn best?". */
+ * choices the learner makes while learning say how they like to learn. Wanting to try first, or to
+ * see an example, is one click's worth of evidence, so it becomes a starting guess in the profile
+ * (W4, W9) that later behaviour can overturn. How an explanation was pitched and how much help
+ * was wanted have no belief behind them, so those are offered back as settings, saved only if
+ * the learner says so. Nothing here asks "how do you learn best?". */
 
 /** What a choice suggests, keyed and valued exactly as the preference catalog has them
  * (`app/learning/preferences.py`), so a saved note is an ordinary setting. */
@@ -15,6 +17,9 @@ export interface Noticed {
 }
 
 export type NoticedKey = keyof Noticed;
+
+/** What is kept as a guess rather than offered as a setting. */
+export const GUESSED: NoticedKey = "guidance";
 
 /** The order the note lists them in: the order a lesson makes them. */
 export const NOTICED_ORDER: NoticedKey[] = ["explanation_level", "guidance", "hints"];

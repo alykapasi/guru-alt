@@ -425,6 +425,19 @@ export function useAnswerTestOut(subjectId: string) {
   });
 }
 
+/** Something the learner's own choice says about how they like to learn (W4): a starting guess
+ * their answers can overturn, never a setting. */
+export function useStateClaim() {
+  return useMutation({
+    mutationFn: async (option: "i_lead" | "guru_leads") => {
+      const { error } = await api.POST("/api/v1/profile/claims", {
+        body: { kind: "choice", dimension: "steering", options: [option] },
+      });
+      if (error) throw error;
+    },
+  });
+}
+
 /** Take or decline Guru's offer to check what may be behind a wrong answer (W3). */
 export function useDecideProbe(offerId: string) {
   return useMutation({

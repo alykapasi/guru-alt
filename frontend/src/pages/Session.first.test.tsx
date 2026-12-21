@@ -10,7 +10,7 @@ import { setViewportWide } from "../test/viewport";
  * stubbed; the page, the lesson blocks and the note are real. */
 
 const chat = vi.hoisted(() => ({ state: {} as Record<string, unknown> }));
-const prefs = vi.hoisted(() => ({ save: vi.fn() }));
+const prefs = vi.hoisted(() => ({ save: vi.fn(), claim: vi.fn() }));
 
 vi.mock("../hooks/useChatConversation", () => ({
   useChatConversation: () => chat.state,
@@ -29,6 +29,9 @@ vi.mock("../api/hooks", () => ({
       { key: "hints", label: "Hints", options: ["auto", "fewer", "some", "more"] },
     ],
   }),
+  useStateClaim: () => ({ mutate: prefs.claim }),
+  useLessonPlan: () => ({ data: undefined, isLoading: false }),
+  useCreateConversation: () => ({ mutate: vi.fn(), isPending: false }),
   useSetPreference: () => ({ mutateAsync: prefs.save, isPending: false }),
 }));
 
@@ -96,6 +99,8 @@ const note = () => screen.getByRole("region", { name: "What I'm noticing" });
 beforeEach(() => {
   sessionStorage.clear();
   prefs.save.mockReset();
+  prefs.claim.mockReset();
+  localStorage.clear();
   setViewportWide(true);
 });
 
@@ -103,13 +108,16 @@ describe("the first lesson", () => {
   it("lets the learner try first, holding the worked example until they have answered", async () => {
     session([LESSON]);
     renderFirstLesson();
-    expect(within(note()).getByText(/Nothing is saved unless you say so/)).toBeInTheDocument();
+    expect(within(note()).getByText(/and start from there/)).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Let me try first" }));
 
     expect(screen.getByRole("region", { name: "Your turn" })).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Example" })).toBeNull();
     expect(within(note()).getByText("You chose to try it yourself first.")).toBeInTheDocument();
+    // A starting guess in the profile, never a setting that would stop Guru adapting (W9).
+    expect(prefs.claim).toHaveBeenCalledExactlyOnceWith("i_lead");
+    expect(prefs.save).not.toHaveBeenCalled();
   });
 
   it("notes an example asked for, a pitch, and a held-back step opened", async () => {
@@ -154,11 +162,10 @@ describe("the first lesson", () => {
     await userEvent.selectOptions(within(card).getByLabelText("Explanation level"), "standard");
     expect(prefs.save).not.toHaveBeenCalled();
 
-    await userEvent.click(within(card).getByRole("button", { name: "Keep these settings" }));
+    await userEvent.click(within(card).getByRole("button", { name: "Keep this setting" }));
 
     expect(prefs.save).toHaveBeenCalledWith({ key: "explanation_level", value: "standard" });
-    expect(prefs.save).toHaveBeenCalledWith({ key: "guidance", value: "exploration" });
-    expect(prefs.save).toHaveBeenCalledTimes(2);
+    expect(prefs.save).toHaveBeenCalledTimes(1); // the guess is not one of the settings
     expect(await screen.findByText(/Saved\. You can change these/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "See your plan" })).toHaveAttribute(
       "href",
@@ -169,7 +176,7 @@ describe("the first lesson", () => {
   it("saves nothing when the learner says not now", async () => {
     sessionStorage.setItem(
       "guru:first-lesson:conv-1",
-      JSON.stringify({ noticed: { guidance: "guided" } }),
+      JSON.stringify({ noticed: { guidance: "guided", hints: "more" } }),
     );
     session([
       LESSON,
@@ -186,7 +193,49 @@ describe("the first lesson", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Not now" }));
     expect(prefs.save).not.toHaveBeenCalled();
-    expect(screen.getByText(/Nothing saved/)).toBeInTheDocument();
+    expect(screen.getByText(/No settings saved/)).toBeInTheDocument();
+  });
+});
+
+describe("what stands out in a session (W9)", () => {
+  const primary = () =>
+    [...document.querySelectorAll(".btn-primary")].map((b) => b.textContent?.trim());
+
+  it("has one main button once the round is over, and it is not about settings", () => {
+    sessionStorage.setItem(
+      "guru:first-lesson:conv-1",
+      JSON.stringify({ noticed: { guidance: "guided", explanation_level: "standard" } }),
+    );
+    session([LESSON]);
+    chat.state.sessionDetail = "mastered";
+    renderFirstLesson();
+    expect(primary()).toHaveLength(1);
+    expect(screen.queryByPlaceholderText("Your answer…")).toBeNull();
+  });
+
+  it("puts what comes next in a phone's view when a finished lesson is reopened", () => {
+    setViewportWide(false);
+    session([LESSON]);
+    chat.state.item = null;
+    chat.state.awaitingReply = false;
+    chat.state.practiceEnded = true;
+    renderFirstLesson();
+    const next = screen.getByRole("region", { name: "What's next" });
+    expect(within(next).getByRole("link", { name: "Back to lesson plan" })).toBeInTheDocument();
+    expect(screen.queryByText("Preparing your practice…")).toBeNull();
+  });
+
+  it("explains a first question beside it, and not in the next session", async () => {
+    session([LESSON]);
+    const { unmount } = renderFirstLesson();
+    expect(screen.queryByRole("note")).toBeNull(); // the question is not up yet
+    await userEvent.click(screen.getByRole("button", { name: "Let me try first" }));
+    expect(screen.getByRole("note")).toHaveTextContent("how Guru finds out what you know");
+    unmount();
+    localStorage.setItem("guru:first:your-turn", "another-session");
+    renderFirstLesson();
+    await userEvent.click(screen.getByRole("button", { name: "Let me try first" }));
+    expect(screen.queryByRole("note")).toBeNull();
   });
 });
 

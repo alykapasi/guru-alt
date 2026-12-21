@@ -66,6 +66,7 @@ export function ProbeOffer({ offer }: { offer: Offer }) {
             </p>
           ) : (
             <AnswerForm
+              quiet
               item={item}
               pending={answer.isPending}
               onAnswer={(response) => answer.mutate({ itemId: item.id, response, attemptId })}

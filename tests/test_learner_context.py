@@ -15,6 +15,7 @@ import json
 import uuid
 from collections.abc import AsyncIterator, Sequence
 
+import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent.untrusted import INSTRUCTION, untrusted_body
@@ -27,9 +28,10 @@ from app.models.chat import Conversation
 from app.models.knowledge import KC, Subject, Topic
 from app.models.learner import Learner
 from app.models.memory import Memory, MemoryKind
+from app.models.profile import ProfileDimension
 from app.services import agentic as agentic_svc
 from app.services import chat as chat_svc
-from app.services import learner_context
+from app.services import learner_context, steering
 from app.services import lesson_plan as lesson_plan_svc
 from app.services import workflow as workflow_svc
 from app.services.learner_context import LearnerContext
@@ -401,3 +403,37 @@ async def test_a_changed_setting_reaches_the_next_turn(db_session: AsyncSession)
     )
     assert "advanced level" not in learner_context.compose("B", before)
     assert "advanced level" in learner_context.compose("B", after)
+
+
+# --- who leads (W4, W9) -------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("value", "uncertainty", "lead"),
+    [(0.8, 0.2, "guru"), (0.2, 0.2, "learner"), (0.5, 0.2, None), (0.2, 0.5, None)],
+)
+async def test_only_a_settled_lean_changes_who_leads(
+    db_session: AsyncSession, value: float, uncertainty: float, lead: str | None
+) -> None:
+    learner = Learner(handle=f"lead-{uuid.uuid4().hex[:8]}")
+    db_session.add(learner)
+    await db_session.flush()
+    db_session.add(
+        ProfileDimension(
+            learner_id=learner.id,
+            key="steering",
+            kind="trait",
+            source="behavioral",
+            value=value,
+            uncertainty=uncertainty,
+        )
+    )
+    await db_session.flush()
+    assert await steering.who_leads(db_session, learner.id) == lead
+
+
+def test_who_leads_is_said_only_while_no_question_is_on_the_table() -> None:
+    context = LearnerContext(goal=None, plan=None, memories=[], lead="learner")
+    line = steering.LEAD_INSTRUCTIONS["learner"]
+    assert line in learner_context.compose("BASE", context)
+    assert line not in learner_context.compose("BASE", context, task_fixed=True)

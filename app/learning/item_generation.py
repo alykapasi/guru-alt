@@ -36,7 +36,7 @@ from typing import Protocol, runtime_checkable
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.learning import difficulty as difficulty_mod
-from app.learning import transfer
+from app.learning import math_text, transfer
 from app.llm import ChatMessage, ChatRole, LLMClient, ModelRole, Usage
 from app.models.assessment import Item, ItemType, Rubric
 from app.models.knowledge import KC
@@ -70,7 +70,7 @@ _SYSTEM_PROMPT = (
     "knowledge component. Respond with ONLY a JSON object "
     '{"stem": "<question>", "choices": ["<option>", ...], "correct": <0-based index>} and '
     "nothing else. Provide exactly 4 choices, plausible but unambiguous, with exactly one "
-    "correct answer."
+    "correct answer." + math_text.MATH_IN_JSON
 )
 
 
@@ -116,7 +116,10 @@ _FILL_BLANK_SYSTEM_PROMPT = (
     "You write one fill-in-the-blank question that tests understanding of a single knowledge "
     'component. Respond with ONLY a JSON object {"stem": "<sentence with exactly one blank '
     'written as ___>", "answer": "<the word or phrase that belongs in the blank>"} and nothing '
-    "else. The stem must contain the literal characters ___ exactly once."
+    "else. The stem must contain the literal characters ___ exactly once, outside any "
+    "mathematics."
+    + math_text.MATH_IN_JSON
+    + " The answer itself must be plain text a learner can type, never LaTeX."
 )
 
 
@@ -166,6 +169,7 @@ _SHORT_SYSTEM_PROMPT = (
     "should mark it against. Respond with ONLY a JSON object "
     '{"stem": "<the question>", "criteria": ["<what a full-credit answer must show>", ...]} '
     "and nothing else. Give two to four criteria, each one specific and checkable."
+    + math_text.MATH_IN_JSON
 )
 
 
@@ -235,7 +239,7 @@ async def generate_short_item(
 _FLASHCARD_SYSTEM_PROMPT = (
     "You write one flashcard question that tests recall of a single knowledge component. "
     'Respond with ONLY a JSON object {"stem": "<a short question testing recall>", "answer": '
-    '"<the answer>"} and nothing else.'
+    '"<the answer>"} and nothing else.' + math_text.MATH_IN_JSON
 )
 
 
@@ -319,7 +323,7 @@ def _build_prompt(kc: KC) -> str:
 
 def _parse_mcq(content: str) -> tuple[str, list[str], int] | None:
     try:
-        raw = json.loads(_extract_json(content))
+        raw = math_text.loads(_extract_json(content))
         stem = str(raw["stem"]).strip()
         choices = [str(c).strip() for c in raw["choices"]]
         correct = int(raw["correct"])
@@ -332,7 +336,7 @@ def _parse_mcq(content: str) -> tuple[str, list[str], int] | None:
 
 def _parse_fill_blank(content: str) -> tuple[str, str] | None:
     try:
-        raw = json.loads(_extract_json(content))
+        raw = math_text.loads(_extract_json(content))
         stem = str(raw["stem"]).strip()
         answer = str(raw["answer"]).strip()
     except (json.JSONDecodeError, KeyError, TypeError, ValueError):
@@ -345,7 +349,7 @@ def _parse_fill_blank(content: str) -> tuple[str, str] | None:
 def _parse_short(content: str) -> tuple[str, list[str]] | None:
     """``(stem, criteria)``. Criteria may be empty; a missing stem is what makes it unusable."""
     try:
-        raw = json.loads(_extract_json(content))
+        raw = math_text.loads(_extract_json(content))
         stem = str(raw["stem"]).strip()
     except (json.JSONDecodeError, KeyError, TypeError, ValueError):
         return None
@@ -368,6 +372,7 @@ CRITERIA_SYSTEM_PROMPT = (
     "exactly one of: "
     + "; ".join(f"{name} ({gloss})" for name, gloss in difficulty_mod.LEVELS)
     + "."
+    + math_text.MATH_IN_JSON
 )
 
 
@@ -405,7 +410,7 @@ async def write_criteria(
 
 def _parse_criteria(content: str) -> tuple[list[str], str | None]:
     try:
-        raw = json.loads(_extract_json(content))
+        raw = math_text.loads(_extract_json(content))
     except (json.JSONDecodeError, TypeError, ValueError):
         return [], None
     if not isinstance(raw, dict):
@@ -423,7 +428,7 @@ def _parse_criteria(content: str) -> tuple[list[str], str | None]:
 
 def _parse_flashcard(content: str) -> tuple[str, str] | None:
     try:
-        raw = json.loads(_extract_json(content))
+        raw = math_text.loads(_extract_json(content))
         stem = str(raw["stem"]).strip()
         answer = str(raw.get("answer", "")).strip()
     except (json.JSONDecodeError, KeyError, TypeError, ValueError):

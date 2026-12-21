@@ -1,0 +1,9 @@
+{
+  "word_limit": 150,
+  "cases": [
+    { "name": "at the limit", "paragraphs": [75, 75], "parts": [150] },
+    { "name": "one word over", "paragraphs": [75, 76], "parts": [75, 76] },
+    { "name": "three paragraphs", "paragraphs": [80, 60, 90], "parts": [140, 90] },
+    { "name": "very long", "paragraphs": [100, 100, 40, 120], "parts": [100, 140, 120] }
+  ]
+}

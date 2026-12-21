@@ -25,7 +25,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.learning import citation_support
+from app.learning import citation_support, math_text
 from app.learning.preferences import EXPLANATION_INSTRUCTIONS
 from app.llm import ChatMessage, ChatRole, LLMClient, ModelRole, Usage
 from app.llm.attribution import metered
@@ -60,6 +60,9 @@ _GUIDANCE: dict[ContentType, str] = {
     ContentType.QUESTION: "a single practice question that checks understanding",
 }
 
+# Both prompts are filled in with ``str.format``, so its braces are doubled.
+_MATH = math_text.MATH_IN_JSON.replace("{", "{{").replace("}", "}}")
+
 _SYSTEM_PROMPT = (
     "You are an expert instructional author. Write {guidance} for the learning objective from "
     "the numbered context snippets. Ground every claim you can in the context and cite the "
@@ -67,6 +70,7 @@ _SYSTEM_PROMPT = (
     "say so in the body and cite both rather than silently choosing one. Respond with ONLY a "
     "JSON object of the form "
     '{{"body": "<the content>", "citations": [<indices of snippets used>]}} and nothing else.'
+    + _MATH
 )
 
 # The two scope rules (S26). Normal mode may fill a gap from general knowledge but has to say
@@ -92,7 +96,7 @@ _UNGROUNDED_SYSTEM_PROMPT = (
     "within the body that it does not draw on the learner's own materials. Cite nothing: "
     "there are no snippets, so any index would point at material that does not exist. Respond "
     'with ONLY a JSON object of the form {{"body": "<the content>", "citations": []}} and '
-    "nothing else."
+    "nothing else." + _MATH
 )
 
 
@@ -328,7 +332,7 @@ def _resolve_citations(indices: list[int], grounding: list[RetrievalHit]) -> lis
 def _parse(content: str) -> _GeneratedBlock:
     """Extract and validate the JSON block, tolerating prose around the object."""
     try:
-        data = json.loads(_extract_json(content))
+        data = math_text.loads(_extract_json(content))
     except json.JSONDecodeError as err:
         raise ContentGenerationError(f"unparseable block: {content!r}") from err
     body = data.get("body")

@@ -1,9 +1,11 @@
+import { useState } from "react";
 import { Sprout } from "lucide-react";
 import { RichText } from "../content/RichText";
 import { CoverageChip, type Coverage } from "./CoverageChip";
 import type { Citation } from "../../api/sse";
 import { LessonBlocks } from "../lessons/LessonBlocks";
 import type { LessonBlock } from "../lessons/parseBlocks";
+import { replyParts } from "./replyParts";
 
 /** The study-desk transcript (docs/DESIGN.md): what Guru teaches arrives as a sheet of paper on
  * the desk, marked by a small Guru seal on its top edge; what the learner said is a tinted note
@@ -26,6 +28,8 @@ export function MessageBlock({
   interrupted = null,
   blocks = null,
   shownBlocks,
+  shownParts = 1,
+  onShowParts,
 }: {
   role: string;
   content: string;
@@ -41,7 +45,12 @@ export function MessageBlock({
   blocks?: LessonBlock[] | null;
   /** How many of those blocks are on the page (focus mode reveals them one at a time). */
   shownBlocks?: number;
+  /** How many parts of an over-long reply start open: what the learner had already opened while
+   * it was being written. */
+  shownParts?: number;
+  onShowParts?: (shown: number) => void;
 }) {
+  const [open, setOpen] = useState(shownParts);
   if (role === "user") {
     return (
       <div className="animate-enter flex flex-col items-end gap-1">
@@ -71,6 +80,10 @@ export function MessageBlock({
     );
   }
 
+  // Nothing the tutor wrote is lost: past the limit it waits behind Keep going (W9).
+  const parts = replyParts(content);
+  const more = parts.length > open;
+
   return (
     <article
       aria-label="Guru"
@@ -86,8 +99,29 @@ export function MessageBlock({
         {adminAttributed && (
           <span className="text-caption text-base-content/70">Reply to admin</span>
         )}
-        <RichText content={content} citations={citations} onCitationClick={onCitationClick} />
-        {streaming && <span className="text-primary animate-pulse">▍</span>}
+        <div className="flex flex-col gap-3.5">
+          {parts.slice(0, open).map((part, i) => (
+            <RichText
+              key={i}
+              content={part}
+              citations={citations}
+              onCitationClick={onCitationClick}
+            />
+          ))}
+        </div>
+        {more && (
+          <button
+            type="button"
+            className="btn btn-outline btn-sm mt-4"
+            onClick={() => {
+              setOpen(open + 1);
+              onShowParts?.(open + 1);
+            }}
+          >
+            Keep going
+          </button>
+        )}
+        {streaming && !more && <span className="text-primary animate-pulse">▍</span>}
         {interrupted === "stopped" && <p className="text-caption text-base-content/70">Stopped</p>}
         {interrupted === "timed_out" && (
           <p className="text-caption text-base-content/70">

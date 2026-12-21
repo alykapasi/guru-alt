@@ -23,7 +23,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.learning import mastery, propagation
 from app.learning.grading import GradeResult
-from app.learning.posterior import band
 from app.learning.prerequisites import normalise
 from app.llm import LLMClient
 from app.llm.attribution import metered
@@ -31,18 +30,14 @@ from app.models.assessment import EvidenceKind, Item, ItemType
 from app.models.knowledge import KC, Topic
 from app.models.learning import LearningEvent
 from app.models.lesson_plan import LessonPlan
-from app.models.profile import ProfileDimension
 from app.schemas.assessment import ProbeOfferRead
 from app.services import knowledge as knowledge_svc
 from app.services import lesson_plan as lesson_plan_svc
 from app.services import preferences as preferences_svc
 from app.services import session_runner
+from app.services import steering as steering_svc
 
 log = structlog.get_logger(__name__)
-
-STEERING_SWITCH_MEAN = 0.7
-"""How strongly the steering belief must lean toward Guru leading, once fairly sure, before an
-offer also suggests switching ``auto_probe`` on. Uncalibrated."""
 
 PROBE_REOFFER_DAYS = 7.0
 """After a probe on a route was taken, how long before the same route is offered again."""
@@ -159,20 +154,6 @@ async def _likeliest(
     )
 
 
-async def _steering_leans_to_guru(session: AsyncSession, learner_id: uuid.UUID) -> bool:
-    row = await session.scalar(
-        select(ProfileDimension).where(
-            ProfileDimension.learner_id == learner_id, ProfileDimension.key == "steering"
-        )
-    )
-    return (
-        row is not None
-        and band(row.uncertainty) == "fairly sure"
-        and isinstance(row.value, int | float)
-        and row.value >= STEERING_SWITCH_MEAN
-    )
-
-
 async def offer_after_answer(
     session: AsyncSession, learner_id: uuid.UUID, *, kc_ids: list[uuid.UUID], score: float
 ) -> ProbeOffer | None:
@@ -218,7 +199,9 @@ async def offer_after_answer(
         setting = (await preferences_svc.effective(session, learner_id, subject_id))["auto_probe"]
         auto = setting.value == "on"
         suggest = (
-            not auto and not switch_offered and await _steering_leans_to_guru(session, learner_id)
+            not auto
+            and not switch_offered
+            and await steering_svc.who_leads(session, learner_id) == "guru"
         )
         offer = LearningEvent(
             id=uuid.uuid4(),

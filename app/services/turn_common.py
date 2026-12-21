@@ -11,6 +11,7 @@ from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.learning.diagnosis import FailureKind
@@ -27,6 +28,9 @@ from app.models.learning import LearnerKCState
 from app.rag.retrieval import RetrievalHit
 from app.schemas.assessment import ItemRead
 from app.schemas.chat import CheckComponentRead, CheckResultRead
+from app.services.reply_format import over_limit
+
+log = structlog.get_logger(__name__)
 
 _CITATION_MARKER = re.compile(r"\[(\d+)\]")
 
@@ -44,6 +48,9 @@ async def add_message(
     turn_id: uuid.UUID | None = None,
     blocks: Sequence[LessonBlock] | None = None,
 ) -> Message:
+    if role == ChatRole.ASSISTANT.value and not blocks and over_limit(content):
+        # Shown to the learner in parts; counted so the prompt can be judged by what it gets.
+        log.info("reply.over_limit", words=len(content.split()), model=model)
     actor = session.info.get("admin_actor_id")
     action = session.info.get("admin_action_id")
     message = Message(

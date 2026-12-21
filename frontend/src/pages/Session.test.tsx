@@ -21,6 +21,9 @@ vi.mock("../hooks/useChatConversation", () => ({
 vi.mock("../api/hooks", () => ({
   usePracticeAction: () => ({ mutate: practice.mutate, isPending: false }),
   useKC: () => ({ data: undefined }),
+  useStateClaim: () => ({ mutate: vi.fn() }),
+  useLessonPlan: () => ({ data: undefined, isLoading: false }),
+  useCreateConversation: () => ({ mutate: vi.fn(), isPending: false }),
 }));
 vi.mock("../components/chat/MessageList", () => ({
   MessageList: ({ onCitationClick }: { onCitationClick: (c: unknown) => void }) => {
@@ -152,7 +155,7 @@ describe("a finished practice round", () => {
   it("stays finished when reopened: no second answer is taken", () => {
     conversation({ practiceEnded: true });
     renderSession();
-    expect(screen.getByRole("textbox")).toBeDisabled();
+    expect(screen.queryByRole("textbox")).toBeNull();
     expect(screen.getByTestId("item-panel")).toHaveAttribute("data-finished", "true");
   });
 });
