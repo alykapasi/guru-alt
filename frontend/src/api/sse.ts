@@ -45,14 +45,14 @@ export interface CheckComponent {
   recurrence: number | null;
   /** Where the idea stands after this answer, why, and where it stood before (W9). Absent on
    * results stored before these were kept. */
-  status?: KCStatus | null;
+  state?: components["schemas"]["State"] | null;
+  basis?: components["schemas"]["Basis"] | null;
   status_reason?: string | null;
-  prior_status?: KCStatus | null;
+  prior_state?: components["schemas"]["State"] | null;
+  prior_basis?: components["schemas"]["Basis"] | null;
   /** Nothing had been measured before, so `prior_ability` is only a default. */
   first_evidence?: boolean;
 }
-
-type KCStatus = components["schemas"]["KCStatus"];
 
 export interface CheckResult {
   item_id: string;

@@ -18,6 +18,7 @@ from app.schemas.note import (
     NoteRestoreRequest,
     NoteRevisionRead,
     NoteRevisionSource,
+    NoteViewName,
 )
 from app.services import knowledge as knowledge_svc
 from app.services import notes as notes_svc
@@ -42,6 +43,7 @@ def _read(view: notes_svc.NoteView) -> NoteRead:
         stale=view.stale,
         revision_ordinal=view.revision_ordinal,
         updated_at=view.updated_at,
+        has_focus=view.has_focus,
     )
 
 
@@ -52,17 +54,23 @@ async def notes_index(subject_id: uuid.UUID, session: SessionDep, learner: Curre
 
 
 @router.get("/topics/{topic_id}/note", response_model=NoteRead)
-async def get_note(topic_id: uuid.UUID, session: SessionDep, learner: CurrentLearner):
+async def get_note(
+    topic_id: uuid.UUID, session: SessionDep, learner: CurrentLearner, view: NoteViewName = "full"
+):
     topic = await _topic_404(session, topic_id, learner.id)
-    return _read(await notes_svc.note_view(session, learner.id, topic))
+    return _read(await notes_svc.note_view(session, learner.id, topic, view))
 
 
 @router.post("/topics/{topic_id}/note/refresh", response_model=NoteRead)
 async def refresh_note(
-    topic_id: uuid.UUID, session: SessionDep, learner: CurrentLearner, llm: LLMClientDep
+    topic_id: uuid.UUID,
+    session: SessionDep,
+    learner: CurrentLearner,
+    llm: LLMClientDep,
+    view: NoteViewName = "full",
 ):
     topic = await _topic_404(session, topic_id, learner.id)
-    return _read(await notes_svc.refresh_note(session, llm, learner.id, topic))
+    return _read(await notes_svc.refresh_note(session, llm, learner.id, topic, view))
 
 
 @router.put("/topics/{topic_id}/note", response_model=NoteRead)
@@ -109,9 +117,10 @@ async def set_format(
     session: SessionDep,
     learner: CurrentLearner,
     llm: LLMClientDep,
+    view: NoteViewName = "full",
 ):
     topic = await _topic_404(session, topic_id, learner.id)
-    return _read(await notes_svc.set_format(session, llm, learner.id, topic, request.format))
+    return _read(await notes_svc.set_format(session, llm, learner.id, topic, request.format, view))
 
 
 @router.get("/topics/{topic_id}/note/revisions", response_model=list[NoteRevisionRead])

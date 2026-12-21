@@ -1,7 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ArrowLeft, History, Loader2, Pencil } from "lucide-react";
-import { useEditNote, useNote, useRefreshNote, useSetFormat, type NoteFormat } from "../api/notes";
+import {
+  fetchNote,
+  useEditNote,
+  useNote,
+  useRefreshNote,
+  useSetFormat,
+  type NoteFormat,
+  type NoteViewName,
+} from "../api/notes";
 import { HistoryDrawer } from "../components/notes/HistoryDrawer";
 import { RichText } from "../components/content/RichText";
 
@@ -17,10 +25,13 @@ const FORMAT_LABELS: Record<NoteFormat, string> = {
 export function NoteView() {
   const { topicId } = useParams();
   const id = topicId!;
-  const { data: note } = useNote(id);
-  const refresh = useRefreshNote(id);
+  const [view, setView] = useState<NoteViewName>("focus");
+  const { data: note, isPlaceholderData } = useNote(id, view);
+  const refresh = useRefreshNote(id, view);
   const edit = useEditNote(id);
-  const setFormat = useSetFormat(id);
+  const setFormat = useSetFormat(id, view);
+  const [opening, setOpening] = useState(false);
+  const [openFailed, setOpenFailed] = useState(false);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const [includeGenerated, setIncludeGenerated] = useState(false);
@@ -29,16 +40,39 @@ export function NoteView() {
   // overwrite. The editor stays open on that error, so the text is never lost.
   const [draftBase, setDraftBase] = useState<number | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const refreshedRef = useRef(false);
+  const refreshedRef = useRef(new Set<NoteViewName>());
 
-  // Catch-up on read: one auto-refresh when the note arrives stale (ref-guarded — the
+  // Catch-up on read: one auto-refresh for each view when it arrives stale (ref-guarded — the
   // invalidation after refresh refetches the note, which must not loop).
   useEffect(() => {
-    if (note?.stale && !refreshedRef.current && !refresh.isPending) {
-      refreshedRef.current = true;
+    if (
+      note?.stale &&
+      !isPlaceholderData &&
+      !refreshedRef.current.has(view) &&
+      !refresh.isPending
+    ) {
+      refreshedRef.current.add(view);
       refresh.mutate();
     }
-  }, [note?.stale, refresh]);
+  }, [note?.stale, isPlaceholderData, view, refresh]);
+
+  /** Editing always starts from the whole note: saving a shortened one would lose the rest. */
+  async function startEditing() {
+    setOpening(true);
+    setOpenFailed(false);
+    try {
+      const whole = await fetchNote(id, "full");
+      setDraft(whole.learner_authored_md ?? whole.content_md ?? "");
+      setIncludeGenerated(false);
+      setDraftBase(whole.revision_ordinal);
+      setView("full");
+      setEditing(true);
+    } catch {
+      setOpenFailed(true);
+    } finally {
+      setOpening(false);
+    }
+  }
 
   if (!note) {
     return <p className="text-caption text-base-content/70">Loading…</p>;
@@ -79,18 +113,42 @@ export function NoteView() {
             <button
               type="button"
               className="btn btn-ghost btn-sm"
-              onClick={() => {
-                setDraft(note.learner_authored_md ?? note.content_md ?? "");
-                setIncludeGenerated(false);
-                setDraftBase(note.revision_ordinal);
-                setEditing(true);
-              }}
+              disabled={opening}
+              onClick={() => void startEditing()}
             >
               <Pencil size={16} /> Edit
             </button>
           )}
         </div>
       </div>
+
+      {!editing && (note.has_focus || view === "full") && (
+        <div className="flex flex-wrap items-center gap-3">
+          <div role="group" aria-label="How much to show" className="join">
+            {(["focus", "full"] as const).map((v) => (
+              <button
+                key={v}
+                type="button"
+                aria-pressed={view === v}
+                className={`btn btn-sm join-item ${view === v ? "btn-primary" : "btn-outline"}`}
+                onClick={() => setView(v)}
+              >
+                {v === "focus" ? "Focus" : "Everything"}
+              </button>
+            ))}
+          </div>
+          <p className="text-caption text-base-content/70">
+            {view === "focus"
+              ? "What still needs work. Ideas you've mastered are cut to a line."
+              : "Everything covered so far."}
+          </p>
+        </div>
+      )}
+      {openFailed && (
+        <div role="alert" className="alert alert-error">
+          Couldn't open your note for editing. Please try again.
+        </div>
+      )}
 
       {(refresh.isPending || setFormat.isPending) && (
         <div className="alert alert-info flex items-center gap-2">

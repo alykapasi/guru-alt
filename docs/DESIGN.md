@@ -117,10 +117,19 @@ No spaced all-caps labels anywhere. Reading measure: `max-w-reading` (68ch).
   "Here's what I noticed": each note with the setting it suggests, editable, saved only on
   "Keep this setting". Wanting to try first is a guess Guru keeps loosely, not a setting. No
   questions about learning styles.
-- **Where an idea stands** (`StandingBadge`): *Not checked yet* (dashed outline), *Just a guess*
-  (dotted), *Needs work* (warning), *Getting there* (blue tint), *Mastered* (green). Each has its
-  own words, icon and outline, so the five are told apart without colour. The map, the plan and the
-  result card all use it. Always beside it: one line saying why.
+- **Where an idea stands** (`StandingBadge`): *Not checked yet* (dashed outline), *Guess: may
+  need work* and *Guess: may know it* (dotted), *Needs work* (warning), *Getting there* (blue tint),
+  *Mastered* (green). Each has its own words, icon and outline, so the six are told apart without
+  colour. The web, the plan and the result card all use it. Always beside it: one line saying why.
+- **The web** (`UnderstandingWeb`, on Progress): a subject as its ideas and what each builds on,
+  foundations on the left, unlinked ideas in rows underneath. A line joins two ideas; the bar in
+  each is the range of its likely score. Choosing a goal lights up everything it rests on, and what
+  is needed from other subjects. On a phone, or on "Show as a list", the same ideas are a list.
+- **Why it stands there** (`WhyPanel`): beside the web, a sheet on a phone. The state and reason,
+  the learner's own answers with the recorded cause, what it builds on, and two actions, *Review*
+  and *Test out*.
+- **A note has two views**: *Focus* shortens what is mastered and shows what is slipping;
+  *Everything* leaves nothing out. Editing always opens *Everything*.
 - **Result card** (`CheckResultCard`): the idea, its standing, what it was before, and the reason.
   Scores and percentages wait under "Show the numbers".
 - **One main action per screen**: one primary button; everything else is quiet. When a round ends,

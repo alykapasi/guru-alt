@@ -431,6 +431,26 @@ The bars for `curiosity` and `safety`, and the safety counts, are uncalibrated.
   one turn, skips the goal gate, and adds a note to the instructions. `problem` and `explain` pose
   no question. `teach_back` creates a written item on the component under way, graded like any other.
 
+### 7.4e The understanding web, and notes built from answers (W10, V26)
+
+- **State.** `app/learning/understanding.py` turns `KCStatus` and the estimates into a state
+  (`untested`, `weak`, `shaky`, `solid`), a basis (`measured` or `inferred`) and a band: the expected
+  score two standard deviations either side of the estimate. An inferred reading is never `solid`.
+  `mastery.lapsed` makes a mastered component `shaky` or `weak` when an answer after it was achieved
+  went badly; time alone only sets `check_due`. `achieved_at` is not changed.
+- **Endpoints.** `GET /subjects/{id}/understanding` returns nodes and prerequisite edges, with the
+  prerequisites that live in other subjects the learner can see. `GET /kcs/{id}/understanding`
+  explains one node from stored events only: its answers, their causes, the answers elsewhere that
+  moved it, and what it builds on. Neither calls a model.
+- **Note evidence.** `app/learning/note_evidence.py` writes the mistake and explanation atoms from
+  graded events: the learner's words, the recorded cause and the attempt id. The model that distils
+  a note cannot write, change or drop them. With no recorded cause the note says so.
+- **Views.** `note_renders.selection` is `full` or `focus`. A render is made when its view is opened,
+  and `focus` is made again when a state it depended on changes. `_keep_covered` puts back any atom
+  a merge lost. A learner's own edits are shown whole in both.
+- **Careless.** `FailureKind.CARELESS` is a slip on an idea the learner otherwise showed. The
+  tutor points at it and teaches nothing; when it keeps happening, it suggests a way to check.
+
 ### 7.5 Event log = DKT's training set
 
 Every interaction appends an immutable `learning_event`: `(learner_id, kc_ids, item_id, response,

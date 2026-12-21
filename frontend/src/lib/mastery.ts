@@ -1,3 +1,5 @@
+import type { components } from "../api/schema";
+
 /** Turning the estimator's numbers into something a dashboard can honestly show.
  *
  * Ability is logit-scale (TECHNICAL_DESIGN §7.3's `E = sigmoid(θ - d)`), so the sigmoid of it
@@ -18,29 +20,41 @@ export function confidenceWords(uncertainty: number): string {
   return "fairly sure";
 }
 
-/** Where one idea stands, as the learner sees it. The server's four states (W3, W5), with "in
- * progress" split by whether the answers so far are more often wrong than right: "weak" is a
- * finding, and must not look like "never checked" or "only a guess". */
-export type Standing = "untested" | "guess" | "weak" | "coming" | "mastered";
+/** Where one idea stands, as the learner sees it: the server's state and whether it was measured
+ * or only inferred (W10), which this never works out for itself. A guess is never "mastered", and
+ * "needs work" is a finding, so neither may look like "never checked". */
+export type Standing = "untested" | "guess-weak" | "guess-shaky" | "weak" | "shaky" | "solid";
 
 export const STANDING_LABEL: Record<Standing, string> = {
   untested: "Not checked yet",
-  guess: "Just a guess",
+  "guess-weak": "Guess: may need work",
+  "guess-shaky": "Guess: may know it",
   weak: "Needs work",
-  coming: "Getting there",
-  mastered: "Mastered",
+  shaky: "Getting there",
+  solid: "Mastered",
 };
 
 /** Why something is mastered, where the server only gives a reason for what is not. */
 export const MASTERED_REASON = "You've shown this on your own, more than once and with a gap.";
 
-export function standingOf(
-  status: "untested" | "inferred" | "in_progress" | "mastered",
-  ability: number,
-): Standing {
-  if (status === "inferred") return "guess";
-  if (status === "in_progress") return ability < 0 ? "weak" : "coming";
-  return status;
+export interface Reading {
+  state?: components["schemas"]["State"] | null;
+  basis?: components["schemas"]["Basis"] | null;
+}
+
+export function standingOf({ state, basis }: Reading): Standing {
+  if (!state || state === "untested") return "untested";
+  if (basis === "inferred") return state === "weak" ? "guess-weak" : "guess-shaky";
+  return state;
+}
+
+/** The range an expected score sits in, as whole percentages, or null with nothing behind it. */
+export function bandPercent(band: {
+  band_low?: number | null;
+  band_high?: number | null;
+}): [number, number] | null {
+  if (band.band_low == null || band.band_high == null) return null;
+  return [Math.round(band.band_low * 100), Math.round(band.band_high * 100)];
 }
 
 /** How much of a subject or topic has been assessed at all. */

@@ -92,3 +92,68 @@ it("edits exact authored text and only adopts additions explicitly", async () =>
     expected_revision_ordinal: 3,
   });
 });
+
+/** Each view answers for itself, so which one was asked for is visible in what is shown. */
+function twoViews(over: Partial<Record<"focus" | "full", object>> = {}) {
+  const calls: { method: string; url: string; body: string }[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((input: string, init?: RequestInit) => {
+      calls.push({ method: init?.method ?? "GET", url: input, body: String(init?.body ?? "") });
+      const view = input.includes("view=focus") ? "focus" : "full";
+      const body = {
+        ...note,
+        learner_authored_md: null,
+        has_focus: true,
+        content_md: view === "focus" ? "Only the shaky part." : "Every single thing.",
+        ...over[view],
+      };
+      return Promise.resolve(
+        new Response(JSON.stringify(body), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+    }),
+  );
+  renderPage();
+  return calls;
+}
+
+it("opens on what still needs work, with everything one click away (W10)", async () => {
+  twoViews();
+  expect(await screen.findByText("Only the shaky part.")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Everything" }));
+  expect(await screen.findByText("Every single thing.")).toBeInTheDocument();
+  expect(screen.queryByText("Only the shaky part.")).toBeNull();
+});
+
+it("edits the whole note even from the shortened view, so saving loses nothing (W10)", async () => {
+  const calls = twoViews();
+  await screen.findByText("Only the shaky part.");
+  await userEvent.click(screen.getByRole("button", { name: "Edit" }));
+  expect(await screen.findByRole("textbox", { name: "Your note" })).toHaveValue(
+    "Every single thing.",
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  const saved = calls.find((c) => c.method === "PUT");
+  expect(JSON.parse(saved!.body).content_md).toBe("Every single thing.");
+});
+
+it("offers no choice of view where nothing would be left out (W10)", async () => {
+  twoViews({ focus: { has_focus: false } });
+  await screen.findByText("Only the shaky part.");
+  expect(screen.queryByRole("button", { name: "Everything" })).toBeNull();
+});
+
+it("writes up a view the first time it is opened, and only that one (W10)", async () => {
+  const calls = twoViews({ full: { stale: true } });
+  await screen.findByText("Only the shaky part.");
+  expect(calls.filter((c) => c.method === "POST")).toHaveLength(0);
+  await userEvent.click(screen.getByRole("button", { name: "Everything" }));
+  await waitFor(() =>
+    expect(calls.filter((c) => c.method === "POST").map((c) => c.url)).toEqual([
+      expect.stringContaining("/note/refresh?view=full"),
+    ]),
+  );
+});

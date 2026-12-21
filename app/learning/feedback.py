@@ -31,6 +31,9 @@ REPAIR: dict[FailureKind, str] = {
         "Walk through the step they carried out wrongly. Do not re-explain the idea; they "
         "have it, and hearing it again will not fix the execution."
     ),
+    FailureKind.CARELESS: (
+        "Point at the slip in one sentence and let them fix it. Teach nothing: they know this."
+    ),
     FailureKind.CONCEPTUAL: (
         "Re-teach the idea itself from a different angle, and do not offer more practice yet "
         "— repetition on a wrong idea entrenches it."
@@ -65,6 +68,12 @@ def _ordinal(n: int) -> str:
 
 def _recurrence_note(name: str, kind: FailureKind, times_before: int) -> str:
     """What to say once a failure kind stops looking like a slip."""
+    if kind is FailureKind.CARELESS:
+        return (
+            f"This is the {_ordinal(times_before + 1)} careless slip on {name}, across separate "
+            "attempts. They know the idea, so do not re-teach it: suggest one quick way to check "
+            "an answer like this before giving it."
+        )
     return (
         f"This is the {_ordinal(times_before + 1)} time {name} has gone wrong the same way "
         f"({kind.value}), across separate attempts. Treat it as a settled wrong idea rather "

@@ -744,6 +744,20 @@ CASES: list[Case] = [
         ("subject",),
         lambda c, t, o: c.get(f"{API}/subjects/{t.subject}/mastery"),
     ),
+    Case(
+        "GET",
+        "/api/v1/subjects/{subject_id}/understanding",
+        "subject_id",
+        ("subject",),
+        lambda c, t, o: c.get(f"{API}/subjects/{t.subject}/understanding"),
+    ),
+    Case(
+        "GET",
+        "/api/v1/kcs/{kc_id}/understanding",
+        "kc_id",
+        ("kc",),
+        lambda c, t, o: c.get(f"{API}/kcs/{t.kc}/understanding"),
+    ),
     # --- content ---
     Case(
         "POST",

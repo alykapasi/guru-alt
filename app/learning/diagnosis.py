@@ -46,6 +46,10 @@ class FailureKind(StrEnum):
     PROCEDURAL = "procedural"
     """The right method, carried out incorrectly. More practice helps; re-explaining does not."""
 
+    CARELESS = "careless"
+    """A slip: the idea and the method were both right and the execution was not. Nothing to
+    teach; pointing at it is enough (W10)."""
+
     CONCEPTUAL = "conceptual"
     """The idea itself is wrong or absent. Re-teaching helps; more practice entrenches it."""
 
@@ -59,7 +63,13 @@ class FailureKind(StrEnum):
 
 
 ACTIONABLE: frozenset[FailureKind] = frozenset(
-    {FailureKind.NOTATION, FailureKind.PROCEDURAL, FailureKind.CONCEPTUAL, FailureKind.PREREQUISITE}
+    {
+        FailureKind.NOTATION,
+        FailureKind.PROCEDURAL,
+        FailureKind.CARELESS,
+        FailureKind.CONCEPTUAL,
+        FailureKind.PREREQUISITE,
+    }
 )
 """Kinds that name a specific failure. ``NONE`` and ``INCOMPLETE`` do not — one because there
 is nothing to fix, the other because nothing was shown."""

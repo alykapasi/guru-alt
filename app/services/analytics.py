@@ -6,6 +6,7 @@ plumbing over ``app.learning.mastery``'s already-tested tracer functions.
 """
 
 import uuid
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import distinct, func, select
@@ -16,6 +17,8 @@ from app.learning import mastery
 from app.learning import rollup as rollups
 from app.learning.activity import momentum_trend, streak_days
 from app.learning.rollup import KCStatus
+from app.learning.tracer import Estimate
+from app.learning.understanding import State
 from app.models.knowledge import KC, Topic
 from app.models.learning import LearningEvent
 from app.schemas.analytics import ActivityRead, KCMasteryRead, SubjectMasteryRead, TopicMasteryRead
@@ -55,22 +58,7 @@ async def subject_mastery(
             .order_by(Topic.name, KC.name)
         )
     ).all()
-    # One query for every component's state row: its measured estimate, whether it has ability
-    # evidence at all, what has been inferred about it (W3), and whether it carries a head
-    # start not yet confirmed by a run of passes here (S24).
-    #
-    # Ability evidence, not merely a row. A flashcard-only component has a state row so its
-    # FSRS card has somewhere to live, and `last_seen_at` is now exactly "when we last had
-    # ability evidence" (S56) — so it is the honest test for a flag that decides whether to
-    # show a number at all. An unseen component estimates to the prior (ability 0), which
-    # renders as 50% — indistinguishable from a measured average unless the status and the
-    # coverage are reported alongside it.
-    kc_ids = [kc.id for _, kc in rows]
-    standings = await mastery.kc_standings(session, learner_id, kc_ids, now=now)
-    # The third query, and grouped for the whole subject rather than per KC for the same
-    # reason: what the estimate rests on is read on exactly the page that shows the estimate.
-    evidence = await mastery.kc_evidence(session, learner_id, kc_ids)
-    retention_min_days = get_settings().retention_min_days
+    reads = await kc_reads(session, learner_id, [kc for _, kc in rows], now=now)
 
     by_topic: dict[uuid.UUID, tuple[Topic, list[KC]]] = {}
     for topic, kc in rows:
@@ -79,15 +67,11 @@ async def subject_mastery(
     topic_reads: list[TopicMasteryRead] = []
     topic_rollups: list[rollups.Rollup] = []
     for topic, kcs in by_topic.values():
-        statuses = {kc.id: standings[kc.id].status(evidence.get(kc.id)) for kc in kcs}
-        kc_reads = [
-            _kc_read(kc, standings[kc.id], statuses[kc.id], evidence, retention_min_days, now)
-            for kc in kcs
-        ]
+        found = [reads[kc.id] for kc in kcs]
         # The same aggregation mastery.rollup_topic performs (equal coverage weight per KC),
         # over standings already in hand rather than re-read one row at a time.
         topic_rollup = rollups.components(
-            [(standings[kc.id].current, statuses[kc.id]) for kc in kcs]
+            [(Estimate(ability=r.ability, uncertainty=r.uncertainty), r.status) for r in found]
         )
         topic_reads.append(
             TopicMasteryRead(
@@ -97,11 +81,11 @@ async def subject_mastery(
                 uncertainty=topic_rollup.estimate.uncertainty,
                 # Every component, not the average: a strong one must not hide a gap (W5).
                 mastered=topic_rollup.all_mastered,
-                assessed_kcs=sum(1 for kc in kc_reads if kc.assessed),
+                assessed_kcs=sum(1 for kc in found if kc.assessed),
                 total_kcs=topic_rollup.total,
                 coverage=topic_rollup.coverage,
                 status_counts=topic_rollup.counts,
-                kcs=kc_reads,
+                kcs=found,
             )
         )
         topic_rollups.append(topic_rollup)
@@ -120,15 +104,41 @@ async def subject_mastery(
     )
 
 
+async def kc_reads(
+    session: AsyncSession, learner_id: uuid.UUID, kcs: Sequence[KC], *, now: datetime
+) -> dict[uuid.UUID, KCMasteryRead]:
+    """Where each component stands and what that rests on, in a fixed number of queries."""
+    kc_ids = [kc.id for kc in kcs]
+    # One query for every component's state row. Ability evidence, not merely a row: a
+    # flashcard-only component has a state row so its FSRS card has somewhere to live, and
+    # ``last_seen_at`` is exactly "when we last had ability evidence" (S56) — so it is the
+    # honest test for whether to show a number at all.
+    standings = await mastery.kc_standings(session, learner_id, kc_ids, now=now)
+    # Grouped for the whole set rather than per KC: what the estimate rests on is read on
+    # exactly the page that shows the estimate.
+    evidence = await mastery.kc_evidence(session, learner_id, kc_ids)
+    lapsed = await mastery.lapsed(session, learner_id, standings.values())
+    min_days = get_settings().retention_min_days
+    return {
+        kc.id: _kc_read(
+            kc,
+            standings[kc.id],
+            mastery.stand(standings[kc.id], evidence.get(kc.id), lapsed=kc.id in lapsed, now=now),
+            _ev(evidence, kc.id),
+            min_days,
+        )
+        for kc in kcs
+    }
+
+
 def _kc_read(
     kc: KC,
     standing: mastery.KCStanding,
-    status: KCStatus,
-    evidence: dict[uuid.UUID, mastery.KCEvidence],
+    stand: mastery.Stand,
+    found: mastery.KCEvidence,
     retention_min_days: float,
-    now: datetime,
 ) -> KCMasteryRead:
-    found = _ev(evidence, kc.id)
+    status = stand.status
     inferred = standing.inferred_at is not None
     return KCMasteryRead(
         kc_id=kc.id,
@@ -144,7 +154,12 @@ def _kc_read(
         transfer_shown=found.transfer_shown,
         transfer_setting=found.transfer_setting,
         status=status,
-        status_reason=standing.reason(evidence.get(kc.id), now=now),
+        status_reason=stand.reason,
+        state=stand.reading.state,
+        basis=stand.reading.basis,
+        band_low=stand.reading.band_low,
+        band_high=stand.reading.band_high,
+        check_due=stand.reading.state is State.SOLID and not standing.ready,
         achieved_at=standing.achieved_at,
         stakes=standing.stakes,
         combined_ability=standing.combined.ability if inferred else None,

@@ -7,6 +7,7 @@ from pydantic import BaseModel
 
 from app.learning.mastery_policy import DEFAULT_STAKES, Stakes
 from app.learning.rollup import KCStatus
+from app.learning.understanding import Basis, State
 
 
 class KCMasteryRead(BaseModel):
@@ -45,6 +46,15 @@ class KCMasteryRead(BaseModel):
     # Why Guru is not calling this mastered, in one line (W5): set for every status short of
     # mastered, and for an achieved component whose estimate has dropped since.
     status_reason: str | None = None
+    # What the learner is shown (W10): the state, whether it was measured or only inferred, and
+    # the range the expected score sits in (0 to 1). ``basis`` and the band are null for an
+    # untested component, which has nothing behind it.
+    state: State = State.UNTESTED
+    basis: Basis | None = None
+    band_low: float | None = None
+    band_high: float | None = None
+    # Mastered and still solid, but long enough ago that a quick check would refresh it.
+    check_due: bool = False
     # When mastery was first shown. Kept from then on, whatever comes after.
     achieved_at: datetime | None = None
     stakes: Stakes = DEFAULT_STAKES

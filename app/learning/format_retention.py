@@ -50,7 +50,7 @@ class Attempt:
 
     @property
     def unassisted(self) -> bool:
-        """The same rule as ``mastery._unassisted_clause``."""
+        """The same rule as ``mastery.unassisted_clause``."""
         return self.hints_used == 0 and self.prior_attempts == 0 and not self.taught_first
 
     @property

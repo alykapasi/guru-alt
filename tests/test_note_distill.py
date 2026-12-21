@@ -373,15 +373,41 @@ class TestSubstrateWindow:
         assert [a["md"] for a in result.atoms[8:]] == ["fact 8 revised", "fact 9"]
 
     async def test_a_short_note_is_offered_whole(self) -> None:
-        prior = self._atoms(2)
-        reply = json.dumps({"atoms": [{"id": "a0", "kind": "concept", "kc_ids": [], "md": "one"}]})
+        prior = [{**a, "kc_ids": ["k1"]} for a in self._atoms(2)]
+        merged = [{"id": "a0", "kind": "concept", "kc_ids": ["k1"], "md": "one"}]
+        assert await self._merge(prior, merged) == ["one"]  # a real merge, nothing carried
+
+    async def _merge(self, prior: list[dict], reply: list[dict]) -> list[str]:
         result, _usage = await note_distill.distill(
-            fake_llm_client(reply),
-            topic=note_distill.TopicContext(name="t", subject_name="s", description="", kcs=()),
+            fake_llm_client(json.dumps({"atoms": reply})),
+            topic=note_distill.TopicContext(
+                name="t", subject_name="s", description="", kcs=(("k1", "K1"), ("k2", "K2"))
+            ),
             atoms=prior,
             transcript="",
             outcomes="",
             max_atoms=60,
         )
         assert result is not None and result.atoms is not None
-        assert [a["md"] for a in result.atoms] == ["one"]  # a real merge, nothing carried
+        return [a["md"] for a in result.atoms]
+
+    async def test_a_merge_cannot_lose_what_was_covered(self) -> None:
+        """Dropping an atom is only a merge when another of its kind covers the same idea (W10)."""
+        prior = [
+            {"id": "a0", "kind": "concept", "kc_ids": ["k1"], "md": "K1 idea", "provenance": {}},
+            {"id": "a1", "kind": "concept", "kc_ids": ["k2"], "md": "K2 idea", "provenance": {}},
+            {"id": "a2", "kind": "callout", "kc_ids": ["k1"], "md": "K1 trap", "provenance": {}},
+            {"id": "a3", "kind": "concept", "kc_ids": [], "md": "untagged", "provenance": {}},
+        ]
+        reply = [{"id": "a0", "kind": "concept", "kc_ids": ["k1"], "md": "K1 idea, longer"}]
+        assert sorted(await self._merge(prior, reply)) == [
+            "K1 idea, longer",
+            "K1 trap",
+            "K2 idea",
+            "untagged",
+        ]
+
+    async def test_a_model_cannot_write_a_mistake(self) -> None:
+        """Those are quoted from stored answers by code (W10), so a reply with one is refused."""
+        reply = {"atoms": [{"id": "x", "kind": "mistake", "kc_ids": [], "md": "You said 5."}]}
+        assert note_distill.parse_atoms_payload(json.dumps(reply)) is None
