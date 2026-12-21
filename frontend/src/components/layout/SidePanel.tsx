@@ -77,7 +77,7 @@ export function SidePanel({
     >
       <div className="flex h-full min-h-0 flex-col">
         {showClose && (
-          <div className="border-base-300 flex justify-end border-b p-2">
+          <div className="border-base-300 bg-base-100 flex justify-end border-b p-2">
             <button
               type="button"
               onClick={onClose}

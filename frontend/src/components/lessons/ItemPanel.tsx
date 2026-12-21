@@ -1,5 +1,5 @@
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowRight, CircleCheck, RotateCcw, Sprout } from "lucide-react";
+import { CircleCheck, RotateCcw, Sprout } from "lucide-react";
 import { useCreateConversation, useKC, useLessonPlan } from "../../api/hooks";
 import { RichText } from "../content/RichText";
 import { FlashcardPanel } from "./FlashcardPanel";
@@ -29,7 +29,7 @@ function NextQuestion({ subjectId }: { subjectId: string | null }) {
   return (
     <button
       type="button"
-      className="btn btn-primary btn-sm"
+      className="btn btn-primary"
       disabled={create.isPending}
       onClick={() =>
         create.mutate(
@@ -39,7 +39,6 @@ function NextQuestion({ subjectId }: { subjectId: string | null }) {
       }
     >
       Next question
-      <ArrowRight size={14} aria-hidden />
     </button>
   );
 }
@@ -54,6 +53,7 @@ export function ItemPanel({
   ratingDisabled = false,
   finished = false,
   subjectId = null,
+  questionHeld = false,
 }: {
   item: ItemEvent | null;
   detail: string | null;
@@ -64,22 +64,27 @@ export function ItemPanel({
   subjectId?: string | null;
   /** A turn is already in flight, so `onRate` would be swallowed — see Session.tsx. */
   ratingDisabled?: boolean;
+  /** The lesson has not reached its question yet, so the card does not show it early. */
+  questionHeld?: boolean;
 }) {
   const kcId = item?.kcs[0]?.kc_id;
   const { data: kc } = useKC(kcId);
   const outcome = detail ? DETAIL_COPY[detail] : undefined;
 
   return (
-    <div className="bg-base-100 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
+    <div className="bg-base-200 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 lg:p-5">
       {/* Reopened after it ended there is no question left to show, only what comes next. */}
       {(item || !finished) && (
-        <>
-          <h3 className="text-h3 flex items-center gap-2">
-            <CircleCheck size={16} className="text-primary" />
-            Practice item
-          </h3>
+        <section className="bg-base-100 border-base-300 border-l-accent shadow-sheet rounded-box flex flex-col gap-3 border border-l-4 p-5">
+          {/* No highlighter here: the lesson's own Your turn block carries it, and it marks one
+              thing per screen. The accent rule says the same thing more quietly. */}
+          <h3 className="text-eyebrow">Your turn</h3>
           {!item ? (
             <p className="text-caption text-base-content/70">Preparing your practice…</p>
+          ) : questionHeld ? (
+            <p className="text-body text-base-content/70">
+              Your question comes at the end of the lesson. Read on, then answer it here.
+            </p>
           ) : (
             <div className="flex flex-col gap-3">
               <p className="text-caption text-base-content/70">{kc?.name ?? "…"}</p>
@@ -95,23 +100,40 @@ export function ItemPanel({
                   disabled={ratingDisabled}
                 />
               ) : (
-                <RichText content={item.stem} className="text-base-content/90" />
+                <RichText content={item.stem} />
               )}
             </div>
           )}
-        </>
+        </section>
       )}
       {(outcome || finished) && (
-        <div className="border-base-300 mt-auto flex flex-col gap-3 border-t pt-4">
-          <p className="text-body text-primary flex items-center gap-2">
-            {outcome ? <outcome.icon size={16} /> : <CircleCheck size={16} />}
+        <section
+          className={`rounded-box flex flex-col gap-3 border p-5 ${
+            detail === "mastered"
+              ? "bg-base-100 border-success/50 border-l-success border-l-4"
+              : "bg-base-100 border-base-300"
+          }`}
+        >
+          <p
+            className={`text-body flex items-center gap-2 font-semibold ${
+              detail === "mastered" ? "text-success" : ""
+            }`}
+          >
+            {outcome ? (
+              <outcome.icon size={18} aria-hidden />
+            ) : (
+              <CircleCheck size={18} aria-hidden />
+            )}
             {outcome ? outcome.label : "This round is finished."}
           </p>
           <NextQuestion subjectId={subjectId} />
-          <Link to="/app/lessons" className="btn btn-outline btn-sm">
+          <Link
+            to={subjectId ? `/app/lessons?subject=${subjectId}` : "/app/lessons"}
+            className="btn btn-ghost"
+          >
             Back to lesson plan
           </Link>
-        </div>
+        </section>
       )}
     </div>
   );

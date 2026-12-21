@@ -31,7 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent import checkpointing
 from app.agent.state import WorkflowState
 from app.core.db import release_before_model_wait
-from app.learning import feedback, mastery
+from app.learning import feedback, lesson_blocks, mastery
 from app.llm.registry import LLMClient
 from app.llm.types import ChatMessage, ChatRole, ModelRole, Usage
 from app.models.assessment import SELF_GRADABLE, ItemType
@@ -86,7 +86,10 @@ def build_workflow_graph(
         return {"messages": new_messages, "last_message": text, "usage": usage}
 
     async def present(state: WorkflowState) -> dict[str, Any]:
-        return await _stream(state["messages"], state["system"], state["max_tokens"])
+        # The block layout is asked for here and not kept in ``state["system"]``: `respond`
+        # builds on that prompt, and its feedback is prose, not another lesson.
+        system = f"{state['system']}\n\n{lesson_blocks.BLOCK_FORMAT_SYSTEM_PROMPT}"
+        return await _stream(state["messages"], system, state["max_tokens"])
 
     async def await_response(state: WorkflowState) -> dict[str, Any]:
         reply = interrupt({"prompt": state["last_message"], "round": state["rounds"] + 1})

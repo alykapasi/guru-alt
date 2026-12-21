@@ -50,14 +50,12 @@ export function MasteryRing({
         {assessed ? (
           <>
             <span className="text-h3">{Math.round(percent)}%</span>
-            <span className="text-base-content/70 text-[11px] tracking-wide uppercase">
+            <span className="text-base-content/70 text-caption">
               {masteryQualifier(uncertainty)}
             </span>
           </>
         ) : (
-          <span className="text-base-content/70 text-[11px] tracking-wide uppercase">
-            not assessed
-          </span>
+          <span className="text-base-content/70 text-caption">not assessed</span>
         )}
       </div>
     </div>

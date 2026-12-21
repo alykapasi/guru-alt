@@ -1,4 +1,11 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  queryOptions,
+  useInfiniteQuery,
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { api, apiFetch } from "./client";
 
 /** Newest-first, per the backend's ordering (app/services/chat.py::list_conversations). */
@@ -285,8 +292,8 @@ export function useKC(kcId: string | undefined) {
 
 /** Null (not an error) when the learner has no plan yet for this subject — the backend 404s to
  * distinguish "never generated" from "empty plan," which the Lessons page treats as a CTA. */
-export function useLessonPlan(subjectId: string | undefined) {
-  return useQuery({
+function lessonPlanQuery(subjectId: string | undefined) {
+  return queryOptions({
     queryKey: ["lesson-plan", subjectId],
     enabled: subjectId !== undefined,
     queryFn: async () => {
@@ -298,6 +305,15 @@ export function useLessonPlan(subjectId: string | undefined) {
       return data;
     },
   });
+}
+
+export function useLessonPlan(subjectId: string | undefined) {
+  return useQuery(lessonPlanQuery(subjectId));
+}
+
+/** Several subjects' plans, in the order given. */
+export function useLessonPlans(subjectIds: string[]) {
+  return useQueries({ queries: subjectIds.map(lessonPlanQuery) });
 }
 
 export function useGenerateLessonPlan(subjectId: string | undefined) {

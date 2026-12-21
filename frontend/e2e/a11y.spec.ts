@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { expectAccessible } from "./a11y";
-import { seedSubjectWithPlan, signIn } from "./journey";
+import { readLesson, seedSubjectWithPlan, signIn } from "./journey";
 
 /** Keyboard and phone-width use of the screens a learner spends their time on (S53). Runs under
  * both the desktop and the phone project; a test about one width says so and skips the other.
@@ -82,15 +82,16 @@ test("on a phone the practice question stays in view and opens in full", async (
   test.skip(!phone(), "phone layout");
   await signIn(page);
   const subjectId = await seedSubjectWithPlan(page, `Understand eigenvalues ${Date.now()}`);
-  await page.goto(`/app/lessons?subject_id=${subjectId}`);
+  await page.goto(`/app/lessons?subject=${subjectId}`);
   await page.getByRole("button", { name: "Start practice" }).click();
   await expect(page).toHaveURL(/\/app\/lessons\/session\/[0-9a-f-]{36}/);
 
+  await readLesson(page);
   await expect(page.getByText(/In your own words, explain/).first()).toBeVisible();
   await page.getByRole("button", { name: "Show question" }).click();
   const sheet = page.getByRole("dialog", { name: "Practice question" });
   await expect(sheet).toBeVisible();
-  await expect(sheet.getByText("Practice item")).toBeVisible();
+  await expect(sheet.getByText("Your turn")).toBeVisible();
   await expectAccessible(page);
   await sheet.getByRole("button", { name: "Close Practice question" }).click();
   await expect(sheet).toBeHidden();
@@ -101,9 +102,11 @@ test("on a phone the navigation is a menu", async ({ page }) => {
   test.skip(!phone(), "phone layout");
   await signIn(page);
   await page.goto("/app/dashboard");
-  // A <summary> is a disclosure control, not a button, to the accessibility tree.
-  await page.getByRole("group", { name: "Menu", exact: true }).locator("summary").click();
-  await page.getByRole("link", { name: "Notes" }).click();
+  await page.getByRole("button", { name: "Menu", exact: true }).click();
+  const sheet = page.getByRole("dialog", { name: "Menu" });
+  await expectAccessible(page);
+  await sheet.getByRole("link", { name: "Notes" }).click();
+  await expect(sheet).toBeHidden();
   await expect(page).toHaveURL(/\/app\/notes/);
   await noSidewaysScroll(page);
   await expectAccessible(page);

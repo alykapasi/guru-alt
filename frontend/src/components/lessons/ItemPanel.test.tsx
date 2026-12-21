@@ -167,6 +167,6 @@ describe("after a round ends", () => {
   it("drops the question heading when reopened with no question left to show", async () => {
     renderFinished(DUE);
     await screen.findByRole("button", { name: "Next question" });
-    expect(screen.queryByRole("heading", { name: "Practice item" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Your turn" })).toBeNull();
   });
 });

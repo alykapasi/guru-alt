@@ -30,15 +30,15 @@ export function Composer({
   }
 
   return (
-    <div className="border-base-300 bg-base-100 border-t px-6 py-4">
-      <div className="mx-auto flex w-full max-w-3xl flex-col gap-2">
+    <div className="px-4 pt-2 pb-4 sm:px-6">
+      <div className="bg-base-100 border-base-300 shadow-sheet rounded-box focus-within:border-primary focus-within:ring-primary mx-auto focus-within:ring-1 flex w-full max-w-3xl flex-col gap-1 border p-2 transition-colors">
         {!fixedMode && (
           <div className="flex items-center gap-1">
             <button
               type="button"
               aria-pressed={mode === "chat"}
               onClick={() => setMode("chat")}
-              className={`text-caption flex items-center gap-1.5 rounded-field px-2.5 py-1 transition-colors ${
+              className={`text-caption flex items-center gap-1.5 rounded-full px-2.5 py-1 transition-colors ${
                 mode === "chat"
                   ? "bg-primary/10 text-primary"
                   : "text-base-content/70 hover:bg-base-200"
@@ -51,7 +51,7 @@ export function Composer({
               type="button"
               aria-pressed={mode === "agentic"}
               onClick={() => setMode("agentic")}
-              className={`text-caption flex items-center gap-1.5 rounded-field px-2.5 py-1 transition-colors ${
+              className={`text-caption flex items-center gap-1.5 rounded-full px-2.5 py-1 transition-colors ${
                 mode === "agentic"
                   ? "bg-primary/10 text-primary"
                   : "text-base-content/70 hover:bg-base-200"
@@ -77,10 +77,15 @@ export function Composer({
             disabled={disabled}
             rows={1}
             placeholder={placeholder}
-            className="textarea text-body max-h-40 flex-1 resize-none"
+            className="text-body placeholder:text-base-content/60 field-sizing-content max-h-40 min-h-11 flex-1 resize-none bg-transparent px-2 py-2 outline-none disabled:opacity-60"
           />
           {streaming && onStop ? (
-            <button type="button" onClick={onStop} className="btn btn-square" aria-label="Stop">
+            <button
+              type="button"
+              onClick={onStop}
+              className="btn btn-square btn-sm size-10"
+              aria-label="Stop"
+            >
               <Square size={16} />
             </button>
           ) : (
@@ -88,7 +93,7 @@ export function Composer({
               type="button"
               onClick={submit}
               disabled={disabled || !content.trim()}
-              className="btn btn-primary btn-square"
+              className="btn btn-primary btn-square size-10"
               aria-label="Send"
             >
               <ArrowUp size={18} />

@@ -232,6 +232,11 @@ class Message(UUIDPrimaryKeyMixin, Base):
     # recurrence count as they stood at the time — reconstructing a past statement rather
     # than storing it. A transcript entry is a record of what the learner was told.
     check_result: Mapped[dict | None] = mapped_column(JSONB, default=None)
+    # A presented lesson read as blocks (``app.learning.lesson_blocks``): a list of
+    # ``LessonBlock`` dumps. NULL on every other message — prose, feedback, and a lesson the
+    # model wrote without the headings — which the client shows as the text it is. ``content``
+    # stays the full reply either way: the blocks are a reading of it, not a replacement.
+    blocks: Mapped[list[dict] | None] = mapped_column(JSONB, default=None)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now(), index=True)
 
     conversation: Mapped["Conversation"] = relationship(back_populates="messages")

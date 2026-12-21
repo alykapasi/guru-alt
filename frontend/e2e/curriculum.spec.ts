@@ -91,8 +91,8 @@ test("a goal becomes a curriculum, and the curriculum becomes a subject", async 
   await page.getByRole("button", { name: "Create subject" }).click();
 
   // Committed: the wizard hands off to the lessons page with the new subject selected.
-  await expect(page).toHaveURL(/\/app\/lessons\?subject_id=[0-9a-f-]{36}/);
-  await expect(page.getByRole("heading", { name: "Lessons" })).toBeVisible();
+  await expect(page).toHaveURL(/\/app\/lessons\?subject=[0-9a-f-]{36}/);
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await expect(page.getByText(agreed).first()).toBeVisible();
 });
 
@@ -120,7 +120,7 @@ test("the curriculum the learner edits is the curriculum that gets created", asy
   await expect(page.getByText(renamed)).toBeVisible();
   await page.getByRole("button", { name: "Create subject" }).click();
 
-  await expect(page).toHaveURL(/\/app\/lessons\?subject_id=[0-9a-f-]{36}/);
+  await expect(page).toHaveURL(/\/app\/lessons\?subject=[0-9a-f-]{36}/);
   await expect(page.getByText(renamed).first()).toBeVisible();
   await expect(page.getByText(goal)).toHaveCount(0);
 });
